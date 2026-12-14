@@ -212,7 +212,7 @@
         <div class="mfd-subcard rounded-xl px-3 py-2 flex flex-col justify-center">
           <div class="flex items-center justify-between text-[10px] font-mono-hud">
             <span id="kpi-ship-name" class="uppercase text-slate-300 font-semibold truncate">RSI GALAXY</span>
-            <span id="kpi-hold-scu" class="accent-text font-bold">0 / 512 SCU</span>
+            <span id="kpi-hold-scu" class="accent-text font-bold">0 / 720 SCU</span>
           </div>
           <div class="w-full h-2 bg-black/60 rounded-full overflow-hidden mt-1.5 border border-slate-800">
             <div id="kpi-hold-bar" class="h-full accent-bg transition-all duration-300" style="width: 0%"></div>
@@ -283,7 +283,7 @@
     <!-- ===================================================================== -->
     <section id="tab-planner" class="grid grid-cols-1 xl:grid-cols-12 gap-5">
 
-      <!-- LEFT COLUMN (5 COLS): MULTI-LEG ROUTE BUILDER & QUEUE -->
+      <!-- LEFT COLUMN (5 COLS): MULTI-LEG ROUTE BUILDER, DEADHEAD FILLER & QUEUE -->
       <div class="xl:col-span-5 flex flex-col gap-5">
 
         <!-- Add Route Leg Form -->
@@ -469,6 +469,66 @@
           </form>
         </div>
 
+        <!-- COLLAPSIBLE DEADHEAD / EN-ROUTE EMPTY HOLD FILLER FINDER -->
+        <div class="mfd-card rounded-2xl overflow-hidden transition-all">
+          <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-black/25">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="dh-free-cap-badge" class="px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold accent-bg-soft border shrink-0">
+                400 SCU FREE
+              </span>
+              <span class="font-hud text-sm font-bold uppercase tracking-wide text-white truncate">
+                Deadhead / Empty Hold Filler Finder
+              </span>
+            </div>
+            <button type="button" onclick="toggleDeadheadDrawer()" id="dh-drawer-toggle-btn"
+              class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-semibold mfd-subcard hover:border-[var(--accent-primary)] text-slate-200 shrink-0">
+              Find Filler Cargo &#9660;
+            </button>
+          </div>
+
+          <div id="dh-collapsible-body" class="hidden p-4 space-y-3 border-t border-[var(--border-hud)]">
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              Avoid flying an empty hold on return or repositioning legs. Scans your Master Price Book against your active hull's <strong class="text-slate-200">free SCU</strong> and <strong class="text-slate-200">50% wallet rule</strong>.
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label for="dh-origin" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Current Port / Origin</label>
+                <input type="text" id="dh-origin" list="location-datalist" oninput="renderDeadheadSuggestions()"
+                  placeholder="e.g. Area18 TDD (ArcCorp)"
+                  class="w-full mfd-input rounded-xl px-2.5 py-1.5 text-xs" />
+              </div>
+              <div>
+                <label for="dh-dest" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Next Destination</label>
+                <input type="text" id="dh-dest" list="location-datalist" oninput="renderDeadheadSuggestions()"
+                  placeholder="e.g. Port Tressler (microTech)"
+                  class="w-full mfd-input rounded-xl px-2.5 py-1.5 text-xs" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-hud">
+              <div class="flex items-center gap-2">
+                <select id="dh-system-scope" onchange="renderDeadheadSuggestions()"
+                  class="mfd-input rounded-lg px-2 py-1 text-[11px] font-mono-hud">
+                  <option value="ALL">All Systems</option>
+                  <option value="STANTON" selected>Stanton Corridor</option>
+                  <option value="PYRO">Pyro Corridor</option>
+                  <option value="NYX">Nyx Corridor</option>
+                </select>
+                <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer select-none">
+                  <input type="checkbox" id="dh-exclude-contraband" checked onchange="renderDeadheadSuggestions()" class="rounded accent-purple-500 w-3.5 h-3.5" />
+                  <span>Legal Only</span>
+                </label>
+              </div>
+              <span id="dh-summary-pill" class="text-emerald-300 font-semibold">Safe budget: 750,000 ¤</span>
+            </div>
+
+            <div id="dh-suggestions-list" class="space-y-2">
+              <!-- Rendered dynamically by JS -->
+            </div>
+          </div>
+        </div>
+
         <!-- Multi-Leg Route Queue -->
         <div class="mfd-card rounded-2xl p-4 sm:p-5 flex-1 flex flex-col">
           <div class="flex items-center justify-between pb-3 mb-3 border-b border-[var(--border-hud)]">
@@ -493,8 +553,52 @@
         </div>
       </div>
 
-      <!-- RIGHT COLUMN (7 COLS): SWAPPABLE SHIP & LIFO CARGO HOLD SCHEMATIC -->
+      <!-- RIGHT COLUMN (7 COLS): PRE-FLIGHT CHECKLIST, SWAPPABLE SHIP & LIFO CARGO HOLD SCHEMATIC -->
       <div class="xl:col-span-7 flex flex-col gap-5">
+
+        <!-- COLLAPSIBLE PRE-FLIGHT HANGAR & LOADOUT CHECKLIST -->
+        <div class="mfd-card rounded-2xl overflow-hidden transition-all">
+          <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-black/25">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="pf-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
+                PRE-FLIGHT: 0 / 6 READY
+              </span>
+              <span class="font-hud text-sm sm:text-base font-bold uppercase tracking-wide text-white truncate">
+                Pre-Flight Hangar &amp; Loadout Checklist
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="markAllPreflightDone()"
+                class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40">
+                All Ready
+              </button>
+              <button type="button" onclick="resetPreflightChecklist()"
+                class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud text-slate-300 hover:text-white mfd-subcard">
+                Reset Sortie
+              </button>
+              <button type="button" onclick="togglePreflightDrawer()" id="pf-drawer-toggle-btn"
+                class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-semibold mfd-subcard hover:border-[var(--accent-primary)] text-slate-200">
+                Open Checklist &#9660;
+              </button>
+            </div>
+          </div>
+
+          <div id="pf-collapsible-body" class="hidden p-4 space-y-3 border-t border-[var(--border-hud)]">
+            <div id="pf-checklist-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <!-- Rendered dynamically by JS -->
+            </div>
+
+            <form onsubmit="handleAddPreflightItem(event)" class="flex items-center gap-2 pt-1 border-t border-[var(--border-hud)]">
+              <input type="text" id="pf-new-item-input" placeholder="Add custom hangar/ship check (e.g. Nursa Medivac in rear bay)..."
+                class="flex-1 mfd-input rounded-xl px-3 py-1.5 text-xs" />
+              <button type="submit"
+                class="px-3 py-1.5 rounded-xl accent-bg-soft border text-xs font-mono-hud font-bold hover:opacity-90 shrink-0">
+                + Add Check
+              </button>
+            </form>
+          </div>
+        </div>
 
         <!-- Ship Selector & Hold Controls -->
         <div class="mfd-card rounded-2xl p-4 sm:p-5">
@@ -510,7 +614,7 @@
                 <span class="text-[10px] font-mono-hud uppercase text-slate-400">Rear Bay Config</span>
                 <button type="button" id="galaxy-atls-btn" onclick="toggleGalaxyHangarReserve()"
                   class="mt-0.5 px-3 py-1.5 rounded-xl text-xs font-mono-hud font-semibold accent-bg-soft border transition-all">
-                  Cargo Mode (512 SCU)
+                  Cargo Mode (720 SCU)
                 </button>
               </div>
             </div>
@@ -523,7 +627,7 @@
               </div>
               <div class="mfd-subcard px-3 py-1.5 rounded-xl">
                 <span class="text-slate-400">FREE:</span>
-                <span id="hold-free-label" class="text-emerald-400 font-bold ml-1">512 SCU</span>
+                <span id="hold-free-label" class="text-emerald-400 font-bold ml-1">720 SCU</span>
               </div>
               <div class="mfd-subcard px-3 py-1.5 rounded-xl">
                 <span class="text-slate-400">TOTAL LIFTS:</span>
@@ -540,7 +644,7 @@
           <div id="galaxy-atls-mobile-wrap" class="sm:hidden mb-3">
             <button type="button" id="galaxy-atls-btn-mobile" onclick="toggleGalaxyHangarReserve()"
               class="w-full px-3 py-2 rounded-xl text-xs font-mono-hud font-semibold accent-bg-soft border">
-              Rear Bay: Cargo Mode (512 SCU)
+              Rear Bay: Cargo Mode (720 SCU)
             </button>
           </div>
 
