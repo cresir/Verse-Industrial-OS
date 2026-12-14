@@ -3552,4 +3552,397 @@ function exportLedgerCSV() {
     `"${r.date}"`,
     r.mode,
     `"${(r.shipName || '').replace(/"/g, '""')}"`,
-    `"${(
+    `"${(r.loggedBy || '').replace(/"/g, '""')}"`,
+    `"${r.commodity.replace(/"/g, '""')}"`,
+    `"${r.pickup.replace(/"/g, '""')}"`,
+    `"${r.dropoff.replace(/"/g, '""')}"`,
+    r.scu,
+    r.cost,
+    r.revenue,
+    r.netProfit
+  ].join(','));
+
+  const csvContent = [headers.join(','), ...rows].join('\n');
+  downloadFile(csvContent, `verse_industrial_ledger_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv');
+  showToast('Exported CSV ledger.', 'emerald');
+}
+
+function exportBackupJSON() {
+  const payload = JSON.stringify({
+    settings: state.settings,
+    ships: state.ships,
+    queue: state.queue,
+    ledger: state.ledger,
+    refineryOrders: state.refineryOrders,
+    salvageBatches: state.salvageBatches,
+    crewWaypoints: state.crewWaypoints,
+    preflightItems: state.preflightItems,
+    manualPrices: state.manualPrices,
+    uexCache: state.uexCache,
+    locations: state.locations
+  }, null, 2);
+  downloadFile(payload, `verse_industrial_backup_${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+  showToast('Exported full JSON backup.', 'emerald');
+}
+
+function importBackupJSON(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const parsed = JSON.parse(e.target.result);
+      if (parsed.settings) state.settings = { ...state.settings, ...parsed.settings };
+      if (Array.isArray(parsed.ships)) state.ships = parsed.ships;
+      if (Array.isArray(parsed.queue)) state.queue = parsed.queue;
+      if (Array.isArray(parsed.ledger)) state.ledger = parsed.ledger;
+      if (Array.isArray(parsed.refineryOrders)) state.refineryOrders = parsed.refineryOrders;
+      if (Array.isArray(parsed.salvageBatches)) state.salvageBatches = parsed.salvageBatches;
+      if (Array.isArray(parsed.crewWaypoints)) state.crewWaypoints = parsed.crewWaypoints;
+      if (Array.isArray(parsed.preflightItems)) state.preflightItems = parsed.preflightItems;
+      if (parsed.manualPrices && typeof parsed.manualPrices === 'object') state.manualPrices = parsed.manualPrices;
+      if (parsed.uexCache) state.uexCache = parsed.uexCache;
+      if (Array.isArray(parsed.locations)) state.locations = parsed.locations;
+
+      applyTheme(state.settings.theme);
+      document.getElementById('theme-select').value = state.settings.theme;
+      document.getElementById('wallet-balance-input').value = state.settings.walletBalance;
+      document.getElementById('uex-api-key').value = state.settings.uexToken || '';
+      document.getElementById('uex-use-proxy').checked = !!state.settings.uexUseProxy;
+      document.getElementById('fb-db-url').value = state.settings.fbDbUrl || '';
+      document.getElementById('fb-room-code').value = state.settings.fbRoomCode || '';
+      document.getElementById('fb-handle').value = state.settings.fbHandle || 'Pilot-1';
+
+      const hasToken = !!(state.settings.uexToken && state.settings.uexToken.trim().length > 0);
+      state.uexRuntime.drawerExpanded = !(hasToken && state.settings.uexEnabled);
+      state.crewRuntime.drawerExpanded = !(isValidFirebaseConfig() && state.settings.fbEnabled);
+
+      saveState(false);
+      populateShipDropdown();
+      populateDatalists();
+      updateRefinerySoundUI();
+      updateUexStatusUI();
+      updateUexDiscoveryUI();
+      updateCrewStatusUI();
+      renderAll();
+      tickRefineryTimers();
+      showToast('JSON backup restored!', 'emerald');
+    } catch (err) {
+      showToast('Invalid JSON backup file.', 'rose');
+    }
+  };
+  reader.readAsText(file);
+}
+
+// =========================================================================
+// TAB 3: MARKET & PATCH PRICE BOOK
+// =========================================================================
+function handleSavePriceEntry(e) {
+  e.preventDefault();
+  const name = document.getElementById('pb-commodity').value.trim();
+  const category = document.getElementById('pb-category').value;
+  const system = document.getElementById('pb-system').value;
+  const buy = Math.max(0, parseFloat(document.getElementById('pb-buy').value) || 0);
+  const sell = Math.max(0, parseFloat(document.getElementById('pb-sell').value) || 0);
+
+  if (!name) return;
+  const key = name.toLowerCase();
+  state.manualPrices[key] = {
+    name,
+    category,
+    system,
+    buy,
+    sell,
+    illegal: category === 'Vice & Contraband',
+    updated: new Date().toLocaleDateString()
+  };
+
+  saveState(false);
+  populateDatalists();
+  renderPriceBook();
+  if (state.deadheadExpanded) renderDeadheadSuggestions();
+  updateSalvageDraftPreview();
+  renderSalvageBatches();
+  renderRefineryDraftBatch();
+  renderRefineryOrders();
+  onCommodityInput(document.getElementById('leg-commodity').value);
+  showToast(`Locked Manual Override for ${name}.`, 'emerald');
+}
+
+function clearManualPriceOverride(name) {
+  const key = name.toLowerCase();
+  delete state.manualPrices[key];
+  saveState(false);
+  populateDatalists();
+  renderPriceBook();
+  if (state.deadheadExpanded) renderDeadheadSuggestions();
+  updateSalvageDraftPreview();
+  renderSalvageBatches();
+  renderRefineryDraftBatch();
+  renderRefineryOrders();
+  onCommodityInput(document.getElementById('leg-commodity').value);
+  showToast(`Cleared manual override for ${name}.`, 'accent');
+}
+
+function renderPriceBook() {
+  const catalog = getMergedCommodityCatalog();
+  document.getElementById('pb-total-count').textContent = catalog.length;
+
+  const q = (document.getElementById('pb-search').value || '').toLowerCase();
+  const cat = document.getElementById('pb-cat-filter').value;
+
+  const filtered = catalog.filter(p => {
+    const matchCat = cat === 'ALL' || p.category === cat;
+    const matchQ = !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q) || p.system.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
+  const tbody = document.getElementById('pb-tbody');
+  tbody.innerHTML = filtered.map(p => {
+    const margin = p.sell - p.buy;
+    const srcBadgeClass = p.sourceType === 'UEX_LIVE'
+      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+      : p.sourceType === 'UEX_CACHED'
+        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+        : p.sourceType === 'MANUAL'
+          ? 'accent-bg-soft border'
+          : 'bg-slate-800 text-slate-400 border-slate-700';
+
+    return `
+      <tr class="hover:bg-white/5">
+        <td class="py-2.5 px-3 font-semibold text-white">
+          ${escapeHtml(p.name)}
+          ${p.illegal ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-mono-hud bg-rose-500/20 text-rose-300 border border-rose-500/40">CONTRABAND</span>' : ''}
+        </td>
+        <td class="py-2.5 px-3 font-mono-hud text-[11px] text-slate-300">${escapeHtml(p.category)}</td>
+        <td class="py-2.5 px-3 font-mono-hud text-[11px] accent-text">${escapeHtml(p.system)}</td>
+        <td class="py-2.5 px-3 text-right font-mono-hud text-slate-300">${formatNum(p.buy)}</td>
+        <td class="py-2.5 px-3 text-right font-mono-hud text-white">${formatNum(p.sell)}</td>
+        <td class="py-2.5 px-3 text-right font-mono-hud font-bold ${margin >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+          ${margin >= 0 ? '+' : ''}${formatNum(margin)}
+        </td>
+        <td class="py-2.5 px-3">
+          <span class="px-2 py-0.5 rounded border text-[10px] font-mono-hud font-semibold ${srcBadgeClass}">
+            ${escapeHtml(p.sourceLabel)}
+          </span>
+        </td>
+        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+          <button type="button" onclick="useCommodityInPlanner('${escapeHtml(p.name).replace(/'/g, "\\'")}')"
+            class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-bold accent-bg-soft border hover:opacity-90">
+            Use in Planner
+          </button>
+          ${p.sourceType === 'MANUAL' ? `
+            <button type="button" onclick="clearManualPriceOverride('${escapeHtml(p.name).replace(/'/g, "\\'")}')"
+              class="ml-1 px-2 py-1 rounded-lg text-[10px] font-mono-hud text-slate-400 hover:text-rose-400 border border-slate-700">
+              Clear Override
+            </button>
+          ` : ''}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function useCommodityInPlanner(name) {
+  const item = lookupCommodityByName(name);
+  if (!item) return;
+
+  switchTab('planner');
+  setLegMode(item.buy === 0 ? 'INDUSTRIAL' : 'TRADE');
+  document.getElementById('leg-commodity').value = item.name;
+  document.getElementById('leg-buy-price').value = item.buy;
+  document.getElementById('leg-sell-price').value = item.sell;
+  setPriceSourceBadge(item.sourceLabel, item.sourceType);
+  updateLegPreview();
+  showToast(`Loaded ${item.name} into Route Planner.`, 'accent');
+}
+
+// =========================================================================
+// TAB 5: FLEET & CUSTOM SHIP BUILDER
+// =========================================================================
+function handleCreateCustomShip(e) {
+  e.preventDefault();
+  const name = document.getElementById('cs-name').value.trim();
+  const manufacturer = document.getElementById('cs-mfg').value;
+  if (!name) return;
+
+  const zones = [];
+  for (let i = 1; i <= 4; i++) {
+    const zName = document.getElementById(`cs-z${i}-name`).value.trim();
+    const zCap = parseInt(document.getElementById(`cs-z${i}-cap`).value, 10) || 0;
+    const zPrio = parseInt(document.getElementById(`cs-z${i}-prio`).value, 10) || i;
+    const zMaxBox = parseInt(document.getElementById(`cs-z${i}-maxbox`).value, 10) || 32;
+    if (zName && zCap > 0) {
+      zones.push({
+        id: `custom-z-${Date.now()}-${i}`,
+        name: zName,
+        capacity: zCap,
+        priority: zPrio,
+        maxCrateSize: zMaxBox
+      });
+    }
+  }
+
+  if (zones.length === 0) {
+    showToast('Define at least one cargo zone with > 0 SCU.', 'rose');
+    return;
+  }
+
+  const newShip = {
+    id: 'ship-' + Date.now(),
+    name,
+    manufacturer,
+    builtin: false,
+    zones
+  };
+
+  state.ships.push(newShip);
+  state.settings.activeShipId = newShip.id;
+  saveState(true);
+  populateShipDropdown();
+  renderFleetRoster();
+  renderHoldSchematic();
+  updateHeaderKPIs();
+  updateLegPreview();
+  document.getElementById('cs-name').value = '';
+  showToast(`Registered ${name} (${getShipMaxSCU(newShip)} SCU)!`, 'emerald');
+}
+
+function deleteCustomShip(shipId) {
+  state.ships = state.ships.filter(s => s.id !== shipId);
+  if (state.settings.activeShipId === shipId) {
+    state.settings.activeShipId = state.ships[0].id;
+  }
+  saveState(true);
+  populateShipDropdown();
+  renderFleetRoster();
+  renderHoldSchematic();
+  updateHeaderKPIs();
+  updateLegPreview();
+  showToast('Custom hull removed.', 'accent');
+}
+
+function renderFleetRoster() {
+  document.getElementById('fleet-count-badge').textContent = `${state.ships.length} SHIPS`;
+  const container = document.getElementById('fleet-roster-grid');
+
+  container.innerHTML = state.ships.map(ship => {
+    const totalCap = ship.zones.reduce((s, z) => s + z.capacity, 0);
+    const isActive = ship.id === state.settings.activeShipId;
+
+    return `
+      <div class="mfd-subcard rounded-2xl p-4 flex flex-col justify-between ${isActive ? 'border-[var(--accent-primary)]' : ''}">
+        <div>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="text-[10px] font-mono-hud uppercase px-2 py-0.5 rounded bg-black/50 accent-text font-bold">
+                ${escapeHtml(ship.manufacturer)}
+              </span>
+              <h3 class="font-hud text-base font-bold text-white mt-1">${escapeHtml(ship.name)}</h3>
+            </div>
+            <span class="font-mono-hud text-sm font-bold text-white">${totalCap} SCU</span>
+          </div>
+
+          <div class="mt-3 space-y-1 text-xs">
+            ${ship.zones.map(z => `
+              <div class="flex items-center justify-between gap-2 text-slate-300 bg-black/35 px-2.5 py-1 rounded-lg">
+                <span class="truncate">${escapeHtml(z.name)} (P${z.priority})</span>
+                <span class="font-mono-hud text-[11px] text-slate-400 shrink-0">${z.capacity} SCU // Max ${z.maxCrateSize || 32}s</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="mt-3 pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
+          <button type="button" onclick="selectActiveShip('${ship.id}'); switchTab('planner');"
+            class="px-3 py-1.5 rounded-lg text-xs font-mono-hud font-bold ${isActive ? 'accent-bg' : 'accent-bg-soft border'}">
+            ${isActive ? 'Active Hull' : 'Set Active Hull'}
+          </button>
+          ${!ship.builtin ? `
+            <button type="button" onclick="deleteCustomShip('${ship.id}')"
+              class="text-xs font-mono-hud text-slate-400 hover:text-rose-400">
+              Delete
+            </button>
+          ` : `<span class="text-[10px] font-mono-hud text-slate-500">4.10.3 HULL</span>`}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// =========================================================================
+// UTILITIES
+// =========================================================================
+function copyTextToClipboard(text) {
+  const temp = document.createElement('textarea');
+  temp.value = text;
+  temp.style.position = 'fixed';
+  temp.style.left = '-9999px';
+  document.body.appendChild(temp);
+  temp.select();
+  try {
+    document.execCommand('copy');
+  } catch (e) {
+    console.warn('Clipboard copy fallback failed:', e);
+  }
+  document.body.removeChild(temp);
+}
+
+function formatNum(num) {
+  return Number(num || 0).toLocaleString('en-US');
+}
+
+function formatTimeAgo(timestampMs) {
+  if (!timestampMs) return 'just now';
+  const diffSec = Math.max(1, Math.floor((Date.now() - timestampMs) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function downloadFile(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function showToast(message, variant = 'accent') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  const styles = variant === 'emerald'
+    ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+    : variant === 'rose'
+      ? 'bg-rose-950/95 border-rose-500/60 text-rose-200'
+      : variant === 'amber'
+        ? 'bg-amber-950/95 border-amber-500/60 text-amber-200'
+        : 'bg-slate-900/95 border-[var(--accent-primary)] text-white';
+
+  el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border shadow-2xl text-xs font-mono-hud transition-all ${styles}`;
+  el.textContent = message;
+  container.appendChild(el);
+
+  setTimeout(() => {
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 250);
+  }, 3400);
+}
+
+window.addEventListener('DOMContentLoaded', initApp);
