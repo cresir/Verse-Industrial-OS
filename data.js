@@ -9,11 +9,21 @@ const STORAGE_KEYS = {
   REFINERY: 'vios_4103_refinery_orders_v3',
   SALVAGE: 'vios_4103_salvage_batches_v3',
   WAYPOINTS: 'vios_4103_crew_waypoints_v3',
+  PREFLIGHT: 'vios_4103_preflight_v3',
   MANUAL_PRICES: 'vios_4103_manual_prices_v3',
   LOCATIONS: 'vios_4103_locations_v3',
   UEX_CACHE: 'verse_uex_cache_v1',
   RECENT_ROOMS: 'verse_recent_rooms_v1'
 };
+
+const DEFAULT_PREFLIGHT_ITEMS = [
+  { id: 'pf-1', label: 'MaxLift / Pyro RYT Tractor Tool + Spare Battery', checked: false, builtin: true },
+  { id: 'pf-2', label: 'ARGO ATLS Power Suit Staged in Cargo / Rear Bay', checked: false, builtin: true },
+  { id: 'pf-3', label: 'Spare 1/2/4 SCU Stor*All Crates Loaded', checked: false, builtin: true },
+  { id: 'pf-4', label: 'MedPens, Oxypens & Cruz Lux Hydration Stowed', checked: false, builtin: true },
+  { id: 'pf-5', label: 'Quantum & Hydrogen Fuel Topped Off at Pad', checked: false, builtin: true },
+  { id: 'pf-6', label: 'Power Triangle, Shields & Gimbal / Turret Locks Verified', checked: false, builtin: true }
+];
 
 const CRATE_SIZES = [32, 24, 16, 8, 4, 2, 1];
 
