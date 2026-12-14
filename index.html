@@ -222,7 +222,7 @@
         </button>
       </nav>
 
-      <!-- Refinery/Salvage Ticker Pill, Crew Sync Pill, UEX Master Pill & Manufacturer HUD Theme Switcher -->
+      <!-- Refinery/Salvage Ticker Pill, Crew Sync Pill, UEX Master Pill, PDF Guides & Theme Switcher -->
       <div class="flex items-center gap-2 flex-wrap">
         <!-- Persistent Top-HUD Refinery & Salvage Ticker -->
         <button type="button" onclick="switchTab('refinery')" id="header-refinery-pill"
@@ -270,6 +270,20 @@
             class="px-2 py-1.5 text-[11px] font-mono-hud text-slate-400 hover:text-white border-l border-slate-700/80 hover:bg-white/5 transition-colors">
             &#9881;
           </button>
+        </div>
+
+        <!-- Bundled PDF Manuals & Setup Guides -->
+        <div class="flex items-center rounded-xl border border-[var(--border-hud)] bg-slate-900/90 overflow-hidden">
+          <a href="verse_industrial_os_manual.pdf" target="_blank" rel="noopener noreferrer"
+            title="Open Operator's Field Manual (PDF)"
+            class="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono-hud font-bold text-slate-200 hover:text-white hover:bg-white/10 transition-colors">
+            <span>&#128214; Manual</span>
+          </a>
+          <a href="firebase_multicrew_setup.pdf" target="_blank" rel="noopener noreferrer"
+            title="Open Firebase Multicrew Server Setup Guide (PDF)"
+            class="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono-hud font-bold accent-text hover:bg-white/10 border-l border-[var(--border-hud)] transition-colors">
+            <span>&#9889; Crew Setup</span>
+          </a>
         </div>
 
         <!-- Manufacturer Theme Selector -->
@@ -903,9 +917,12 @@
 
           <!-- Collapsible Body (Auto-collapses when connected & active) -->
           <div id="crew-collapsible-body" class="p-4 sm:p-5 space-y-3 border-t border-[var(--border-hud)]">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-2">
               <h2 class="font-hud text-base font-bold uppercase tracking-wide">Crew Co-Op Sync (Firebase)</h2>
-              <span class="text-[10px] font-mono-hud accent-text">REALTIME SSE + 1-CLICK INVITE</span>
+              <a href="firebase_multicrew_setup.pdf" target="_blank" rel="noopener noreferrer"
+                class="px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold accent-bg-soft border hover:opacity-90">
+                Setup Guide PDF &#8599;
+              </a>
             </div>
 
             <p class="text-xs text-slate-400 leading-relaxed">
@@ -930,9 +947,15 @@
             </div>
 
             <div>
-              <label for="fb-db-url" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">
-                Firebase Realtime Database URL
-              </label>
+              <div class="flex items-center justify-between mb-1">
+                <label for="fb-db-url" class="text-[10px] font-mono-hud uppercase text-slate-400">
+                  Firebase Realtime Database URL
+                </label>
+                <a href="firebase_multicrew_setup.pdf" target="_blank" rel="noopener noreferrer"
+                  class="text-[10px] font-mono-hud accent-text hover:underline">
+                  How to create free DB?
+                </a>
+              </div>
               <input type="url" id="fb-db-url" onchange="saveFirebaseConfigInputs()"
                 placeholder="https://your-project-default-rtdb.firebaseio.com"
                 class="w-full mfd-input rounded-xl px-3 py-2 text-xs font-mono-hud" />
@@ -5402,7 +5425,7 @@
     function copyLastTransferAmount() {
       const raw = document.getElementById('split-last-run-transfer').dataset.rawAmount || '0';
       copyTextToClipboard(raw);
-      showToast(`Copied ${formatNum(raw)} aUEC for MobiGlas Mo.Trader!`, 'emerald');
+      showToast(`Copied ${formatNum(raw)} aUEC for Trader transfer!`, 'emerald');
     }
 
     function renderLedger() {
