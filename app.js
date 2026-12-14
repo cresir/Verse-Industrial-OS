@@ -23,15 +23,12 @@ let state = {
   refineryOrders: [],
   salvageBatches: [],
   crewWaypoints: [],
-  preflightItems: [],
-  preflightExpanded: false,
-  deadheadExpanded: false,
-  refDraftMinerals: [
-    { mineral: 'Quantanium', scu: 16 },
-    { mineral: 'Gold', scu: 8 }
-  ],
   manualPrices: {},
   uexCache: null,
+  uexNewDiscoveries: {
+    locations: [],
+    commodities: []
+  },
   locations: [],
   recentRooms: [],
   legMode: 'TRADE',
@@ -152,254 +149,6 @@ function applyZoneSafeCapToLeg(legId, safeCap) {
 }
 
 // =========================================================================
-// PRE-FLIGHT HANGAR & LOADOUT CHECKLIST
-// =========================================================================
-function togglePreflightDrawer() {
-  state.preflightExpanded = !state.preflightExpanded;
-  const body = document.getElementById('pf-collapsible-body');
-  const btn = document.getElementById('pf-drawer-toggle-btn');
-  if (state.preflightExpanded) {
-    body.classList.remove('hidden');
-    btn.innerHTML = 'Collapse &#9650;';
-  } else {
-    body.classList.add('hidden');
-    btn.innerHTML = 'Open Checklist &#9660;';
-  }
-}
-
-function togglePreflightItem(id) {
-  const item = state.preflightItems.find(i => i.id === id);
-  if (!item) return;
-  item.checked = !item.checked;
-  saveState(false);
-  renderPreflightChecklist();
-}
-
-function handleAddPreflightItem(e) {
-  e.preventDefault();
-  const input = document.getElementById('pf-new-item-input');
-  const label = (input.value || '').trim();
-  if (!label) return;
-  state.preflightItems.push({
-    id: 'pf-custom-' + Date.now(),
-    label,
-    checked: false,
-    builtin: false
-  });
-  input.value = '';
-  saveState(false);
-  renderPreflightChecklist();
-  showToast('Added custom pre-flight check.', 'emerald');
-}
-
-function removePreflightItem(id) {
-  state.preflightItems = state.preflightItems.filter(i => i.id !== id);
-  saveState(false);
-  renderPreflightChecklist();
-}
-
-function resetPreflightChecklist() {
-  state.preflightItems.forEach(i => { i.checked = false; });
-  saveState(false);
-  renderPreflightChecklist();
-  showToast('Pre-flight checklist reset for next sortie.', 'accent');
-}
-
-function markAllPreflightDone() {
-  state.preflightItems.forEach(i => { i.checked = true; });
-  saveState(false);
-  renderPreflightChecklist();
-  showToast('All pre-flight checks verified READY!', 'emerald');
-}
-
-function renderPreflightChecklist() {
-  const grid = document.getElementById('pf-checklist-grid');
-  const badge = document.getElementById('pf-status-badge');
-  if (!grid || !badge) return;
-
-  const total = state.preflightItems.length;
-  const done = state.preflightItems.filter(i => i.checked).length;
-
-  badge.textContent = `PRE-FLIGHT: ${done} / ${total} READY`;
-  if (total > 0 && done === total) {
-    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0';
-  } else {
-    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0';
-  }
-
-  grid.innerHTML = state.preflightItems.map(item => `
-    <div class="mfd-subcard rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs transition-all ${item.checked ? 'border-emerald-500/40 bg-emerald-950/20' : ''}">
-      <label class="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1">
-        <input type="checkbox" ${item.checked ? 'checked' : ''} onchange="togglePreflightItem('${item.id}')"
-          class="rounded accent-emerald-500 w-4 h-4 shrink-0 cursor-pointer" />
-        <span class="${item.checked ? 'line-through text-slate-500' : 'text-slate-200'} truncate">
-          ${escapeHtml(item.label)}
-        </span>
-      </label>
-      ${!item.builtin ? `
-        <button type="button" onclick="removePreflightItem('${item.id}')"
-          class="text-[10px] font-mono-hud text-slate-500 hover:text-rose-400 px-1 shrink-0" title="Remove custom item">
-          &#10005;
-        </button>
-      ` : ''}
-    </div>
-  `).join('');
-}
-
-// =========================================================================
-// DEADHEAD / EN-ROUTE EMPTY HOLD FILLER FINDER
-// =========================================================================
-function toggleDeadheadDrawer() {
-  state.deadheadExpanded = !state.deadheadExpanded;
-  const body = document.getElementById('dh-collapsible-body');
-  const btn = document.getElementById('dh-drawer-toggle-btn');
-  if (state.deadheadExpanded) {
-    body.classList.remove('hidden');
-    btn.innerHTML = 'Collapse &#9650;';
-    prefillDeadheadDefaults();
-    renderDeadheadSuggestions();
-  } else {
-    body.classList.add('hidden');
-    btn.innerHTML = 'Find Filler Cargo &#9660;';
-  }
-}
-
-function prefillDeadheadDefaults() {
-  const originEl = document.getElementById('dh-origin');
-  const destEl = document.getElementById('dh-dest');
-  if (!originEl.value.trim()) {
-    const lastDrop = state.queue.length ? state.queue[state.queue.length - 1].dropoff : '';
-    originEl.value = lastDrop || 'Area18 TDD (ArcCorp)';
-  }
-  if (!destEl.value.trim()) {
-    destEl.value = 'Port Tressler (microTech)';
-  }
-}
-
-function getAvailableHoldAndBudget() {
-  const ship = getActiveShip();
-  const maxScu = getShipMaxSCU(ship);
-  const loadedScu = state.queue.filter(l => l.loaded).reduce((sum, l) => sum + l.scu, 0);
-  const freeScu = Math.max(0, maxScu - loadedScu);
-
-  const committedCapital = state.queue.reduce((sum, l) => {
-    if (l.mode === 'TRADE') return sum + (l.scu * l.buyPrice);
-    return sum + (l.fee || 0);
-  }, 0);
-  const wallet = state.settings.walletBalance || 0;
-  const safeMaxCapital = Math.max(0, (wallet * 0.5) - committedCapital);
-
-  return { ship, freeScu, safeMaxCapital };
-}
-
-function renderDeadheadSuggestions() {
-  const listEl = document.getElementById('dh-suggestions-list');
-  const capBadge = document.getElementById('dh-free-cap-badge');
-  const summaryPill = document.getElementById('dh-summary-pill');
-  if (!listEl) return;
-
-  const { ship, freeScu, safeMaxCapital } = getAvailableHoldAndBudget();
-  if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
-  if (summaryPill) summaryPill.textContent = `Safe budget: ${formatNum(Math.round(safeMaxCapital))} ¤`;
-
-  if (freeScu <= 0) {
-    listEl.innerHTML = `
-      <div class="mfd-subcard rounded-xl p-3 text-center text-[11px] font-mono-hud text-amber-300">
-        Hold is currently at 100% capacity (${ship.name}). Unload or complete a leg to free SCU for filler cargo.
-      </div>
-    `;
-    return;
-  }
-
-  const sysScope = document.getElementById('dh-system-scope').value;
-  const excludeContraband = document.getElementById('dh-exclude-contraband').checked;
-  const origin = (document.getElementById('dh-origin').value || 'Current Port').trim();
-  const dest = (document.getElementById('dh-dest').value || 'Next Destination').trim();
-
-  const catalog = getMergedCommodityCatalog();
-  const candidates = catalog
-    .filter(c => c.buy > 0 && c.sell > c.buy)
-    .filter(c => !excludeContraband || !c.illegal)
-    .filter(c => sysScope === 'ALL' || c.system === sysScope || c.system === 'ALL')
-    .map(c => {
-      const maxAffordableScu = safeMaxCapital > 0 ? Math.floor(safeMaxCapital / c.buy) : freeScu;
-      const recScu = Math.max(1, Math.min(freeScu, maxAffordableScu > 0 ? maxAffordableScu : freeScu));
-      const unitMargin = c.sell - c.buy;
-      const estNet = Math.round(recScu * unitMargin);
-      const estCost = Math.round(recScu * c.buy);
-      return { ...c, recScu, unitMargin, estNet, estCost };
-    })
-    .sort((a, b) => b.estNet - a.estNet)
-    .slice(0, 4);
-
-  if (candidates.length === 0) {
-    listEl.innerHTML = `
-      <div class="mfd-subcard rounded-xl p-3 text-center text-[11px] font-mono-hud text-slate-400">
-        No profitable tradeable commodities match your selected corridor filter.
-      </div>
-    `;
-    return;
-  }
-
-  listEl.innerHTML = candidates.map(c => `
-    <div class="mfd-subcard rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="font-bold text-white">${escapeHtml(c.name)}</span>
-          <span class="px-1.5 py-0.5 rounded text-[9px] font-mono-hud accent-bg-soft border">${c.recScu} SCU</span>
-          ${c.illegal ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono-hud bg-rose-500/20 text-rose-300 border border-rose-500/40">NQA</span>' : ''}
-        </div>
-        <div class="text-[10px] font-mono-hud text-slate-400 mt-0.5 truncate">
-          ${escapeHtml(origin)} &rarr; ${escapeHtml(dest)} &bull; Cost ${formatNum(c.estCost)} ¤
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <div class="text-right font-mono-hud">
-          <div class="text-xs font-bold text-emerald-400">+${formatNum(c.estNet)} ¤</div>
-          <div class="text-[9px] text-slate-400">+${formatNum(Math.round(c.unitMargin))}/SCU</div>
-        </div>
-        <button type="button" onclick="queueDeadheadFillerLeg('${escapeHtml(c.name).replace(/'/g, "\\'")}', ${c.recScu})"
-          class="px-2.5 py-1.5 rounded-lg text-[10px] font-mono-hud font-bold accent-bg hover:opacity-90">
-          + Add Filler
-        </button>
-      </div>
-    </div>
-  `).join('');
-}
-
-function queueDeadheadFillerLeg(commodityName, scu) {
-  const item = lookupCommodityByName(commodityName);
-  if (!item) return;
-
-  const ship = getActiveShip();
-  const zones = getEffectiveZones(ship).filter(z => z.effectiveCapacity > 0);
-  const maxBox = zones.length ? Math.max(...zones.map(z => z.maxCrateSize || 32)) : 32;
-  const safeCap = maxBox < 32 ? maxBox : 0;
-
-  const pickup = (document.getElementById('dh-origin').value || 'Current Port').trim();
-  const dropoff = (document.getElementById('dh-dest').value || 'Next Destination').trim();
-
-  state.queue.unshift({
-    id: 'dh-leg-' + Date.now(),
-    mode: 'TRADE',
-    commodity: item.name,
-    scu: Math.max(1, scu),
-    crateSize: safeCap,
-    pickup,
-    dropoff,
-    buyPrice: item.buy,
-    sellPrice: item.sell,
-    fee: 0,
-    dropOrder: 1,
-    loaded: true
-  });
-
-  saveState(true);
-  renderAll();
-  showToast(`Added Deadhead Filler: ${scu} SCU ${item.name} (${pickup} -> ${dropoff})!`, 'emerald');
-}
-
-// =========================================================================
 // INITIALIZATION & PERSISTENCE
 // =========================================================================
 function initApp() {
@@ -427,7 +176,6 @@ function initApp() {
     state.settings.walletBalance = Math.max(0, parseFloat(e.target.value) || 0);
     saveState(false);
     updateHeaderKPIs();
-    if (state.deadheadExpanded) renderDeadheadSuggestions();
   });
 
   populateShipDropdown();
@@ -523,11 +271,6 @@ function loadState() {
       }
     ];
 
-    const savedPreflight = JSON.parse(localStorage.getItem(STORAGE_KEYS.PREFLIGHT));
-    state.preflightItems = Array.isArray(savedPreflight) && savedPreflight.length
-      ? savedPreflight
-      : JSON.parse(JSON.stringify(DEFAULT_PREFLIGHT_ITEMS));
-
     const savedManual = JSON.parse(localStorage.getItem(STORAGE_KEYS.MANUAL_PRICES));
     state.manualPrices = (savedManual && typeof savedManual === 'object') ? savedManual : {};
 
@@ -543,7 +286,6 @@ function loadState() {
     console.error('Error loading localStorage state:', err);
     state.ships = JSON.parse(JSON.stringify(BUILTIN_SHIPS));
     state.locations = JSON.parse(JSON.stringify(DEFAULT_LOCATIONS));
-    state.preflightItems = JSON.parse(JSON.stringify(DEFAULT_PREFLIGHT_ITEMS));
     state.manualPrices = {};
     state.uexCache = null;
     state.recentRooms = [];
@@ -568,7 +310,6 @@ function saveState(syncToCrew = true) {
     localStorage.setItem(STORAGE_KEYS.REFINERY, JSON.stringify(state.refineryOrders));
     localStorage.setItem(STORAGE_KEYS.SALVAGE, JSON.stringify(state.salvageBatches));
     localStorage.setItem(STORAGE_KEYS.WAYPOINTS, JSON.stringify(state.crewWaypoints));
-    localStorage.setItem(STORAGE_KEYS.PREFLIGHT, JSON.stringify(state.preflightItems));
     localStorage.setItem(STORAGE_KEYS.MANUAL_PRICES, JSON.stringify(state.manualPrices));
     localStorage.setItem(STORAGE_KEYS.LOCATIONS, JSON.stringify(state.locations));
     localStorage.setItem(STORAGE_KEYS.RECENT_ROOMS, JSON.stringify(state.recentRooms));
@@ -589,11 +330,6 @@ function saveState(syncToCrew = true) {
 function renderAll() {
   updateHeaderKPIs();
   updateLegPreview();
-  renderPreflightChecklist();
-  const { freeScu } = getAvailableHoldAndBudget();
-  const capBadge = document.getElementById('dh-free-cap-badge');
-  if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
   renderRouteQueue();
   renderHoldSchematic();
   renderLedger();
@@ -2190,7 +1926,6 @@ function setUexEnabled(enabled) {
     saveState(false);
     updateUexStatusUI();
     renderPriceBook();
-    if (state.deadheadExpanded) renderDeadheadSuggestions();
     updateSalvageDraftPreview();
     renderSalvageBatches();
     renderRefineryDraftBatch();
@@ -2216,6 +1951,88 @@ function saveUexTokenInput(val) {
 function saveUexProxyToggle(checked) {
   state.settings.uexUseProxy = !!checked;
   saveState(false);
+}
+
+function updateUexDiscoveryUI() {
+  const box = document.getElementById('uex-new-discoveries-box');
+  const countEl = document.getElementById('uex-new-discoveries-count');
+  if (!box || !countEl) return;
+
+  const locCount = (state.uexNewDiscoveries && state.uexNewDiscoveries.locations)
+    ? state.uexNewDiscoveries.locations.length : 0;
+  const commCount = (state.uexNewDiscoveries && state.uexNewDiscoveries.commodities)
+    ? state.uexNewDiscoveries.commodities.length : 0;
+  const total = locCount + commCount;
+
+  if (total <= 0) {
+    box.classList.add('hidden');
+    return;
+  }
+
+  const parts = [];
+  if (locCount > 0) parts.push(`${locCount} location${locCount === 1 ? '' : 's'}`);
+  if (commCount > 0) parts.push(`${commCount} commodit${commCount === 1 ? 'y' : 'ies'}`);
+  countEl.textContent = parts.join(', ');
+  box.classList.remove('hidden');
+}
+
+function copyNewUexEntriesForDataJs() {
+  const rawLocs = (state.uexNewDiscoveries && state.uexNewDiscoveries.locations) || [];
+  const rawComms = (state.uexNewDiscoveries && state.uexNewDiscoveries.commodities) || [];
+
+  const knownLocs = new Set(DEFAULT_LOCATIONS.map(l => l.name.toLowerCase()));
+  const knownComms = new Set(DEFAULT_COMMODITIES.map(c => c.name.toLowerCase()));
+
+  const uniqueLocs = [];
+  const seenExportLocs = new Set();
+  rawLocs.forEach(l => {
+    const key = (l.name || '').trim().toLowerCase();
+    if (!key || knownLocs.has(key) || seenExportLocs.has(key)) return;
+    seenExportLocs.add(key);
+    uniqueLocs.push({ name: l.name.trim(), system: (l.system || 'STANTON').toUpperCase() });
+  });
+
+  const uniqueComms = [];
+  const seenExportComms = new Set();
+  rawComms.forEach(c => {
+    const key = (c.name || '').trim().toLowerCase();
+    if (!key || knownComms.has(key) || seenExportComms.has(key)) return;
+    seenExportComms.add(key);
+    uniqueComms.push({
+      name: c.name.trim(),
+      category: c.category || 'Processed Goods & Salvage',
+      system: (c.system || 'STANTON').toUpperCase(),
+      buy: Number(c.buy || 0),
+      sell: Number(c.sell || 0),
+      illegal: false
+    });
+  });
+
+  if (uniqueLocs.length === 0 && uniqueComms.length === 0) {
+    state.uexNewDiscoveries = { locations: [], commodities: [] };
+    updateUexDiscoveryUI();
+    showToast('No new unique entries to export.', 'accent');
+    return;
+  }
+
+  const sections = [];
+  if (uniqueLocs.length > 0) {
+    const locLines = uniqueLocs.map(l =>
+      `  { name: '${l.name.replace(/'/g, "\\'")}', system: '${l.system}' },`
+    );
+    sections.push(`// Add to DEFAULT_LOCATIONS in data.js:\n${locLines.join('\n')}`);
+  }
+  if (uniqueComms.length > 0) {
+    const commLines = uniqueComms.map(c =>
+      `  { name: '${c.name.replace(/'/g, "\\'")}', category: '${c.category.replace(/'/g, "\\'")}', system: '${c.system}', buy: ${c.buy}, sell: ${c.sell}, illegal: false },`
+    );
+    sections.push(`// Add to DEFAULT_COMMODITIES in data.js:\n${commLines.join('\n')}`);
+  }
+
+  copyTextToClipboard(sections.join('\n\n'));
+  state.uexNewDiscoveries = { locations: [], commodities: [] };
+  updateUexDiscoveryUI();
+  showToast('Copied deduplicated data.js entries to clipboard!', 'emerald');
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
@@ -2278,6 +2095,12 @@ async function syncUEXPrices(showUserToast = true) {
       throw new Error('Empty UEX commodity payload');
     }
 
+    const defaultLocSet = new Set(DEFAULT_LOCATIONS.map(l => l.name.toLowerCase()));
+    const defaultCommSet = new Set(DEFAULT_COMMODITIES.map(c => c.name.toLowerCase()));
+
+    const discoveredLocMap = new Map();
+    const discoveredCommMap = new Map();
+
     const aggregated = {};
     let addedLocs = 0;
 
@@ -2286,9 +2109,15 @@ async function syncUEXPrices(showUserToast = true) {
       const tName = (row.terminal_name || '').trim();
       const sysName = (row.star_system_name || 'STANTON').toUpperCase();
 
-      if (tName && !state.locations.some(l => l.name.toLowerCase() === tName.toLowerCase())) {
-        state.locations.push({ name: tName, system: sysName });
-        addedLocs++;
+      if (tName) {
+        const locKey = tName.toLowerCase();
+        if (!defaultLocSet.has(locKey) && !discoveredLocMap.has(locKey)) {
+          discoveredLocMap.set(locKey, { name: tName, system: sysName });
+        }
+        if (!state.locations.some(l => l.name.toLowerCase() === locKey)) {
+          state.locations.push({ name: tName, system: sysName });
+          addedLocs++;
+        }
       }
 
       if (!cName) return;
@@ -2311,9 +2140,15 @@ async function syncUEXPrices(showUserToast = true) {
       termRows.forEach(t => {
         const tName = (t.name || t.nickname || '').trim();
         const sysName = (t.star_system_name || 'STANTON').toUpperCase();
-        if (tName && !state.locations.some(l => l.name.toLowerCase() === tName.toLowerCase())) {
-          state.locations.push({ name: tName, system: sysName });
-          addedLocs++;
+        if (tName) {
+          const locKey = tName.toLowerCase();
+          if (!defaultLocSet.has(locKey) && !discoveredLocMap.has(locKey)) {
+            discoveredLocMap.set(locKey, { name: tName, system: sysName });
+          }
+          if (!state.locations.some(l => l.name.toLowerCase() === locKey)) {
+            state.locations.push({ name: tName, system: sysName });
+            addedLocs++;
+          }
         }
       });
     }
@@ -2329,8 +2164,22 @@ async function syncUEXPrices(showUserToast = true) {
           sell: maxSell,
           system: entry.system
         };
+        if (!defaultCommSet.has(key) && !discoveredCommMap.has(key)) {
+          discoveredCommMap.set(key, {
+            name: entry.name,
+            category: 'Processed Goods & Salvage',
+            system: entry.system,
+            buy: minBuy,
+            sell: maxSell
+          });
+        }
       }
     });
+
+    state.uexNewDiscoveries = {
+      locations: Array.from(discoveredLocMap.values()),
+      commodities: Array.from(discoveredCommMap.values())
+    };
 
     state.uexCache = {
       timestamp: Date.now(),
@@ -2339,15 +2188,18 @@ async function syncUEXPrices(showUserToast = true) {
     state.uexRuntime.status = 'LIVE';
     state.uexRuntime.failsafeReason = '';
 
-    if (token.length > 0) {
+    const hasDiscoveries = state.uexNewDiscoveries.locations.length + state.uexNewDiscoveries.commodities.length > 0;
+    if (token.length > 0 && !hasDiscoveries) {
       state.uexRuntime.drawerExpanded = false;
+    } else if (hasDiscoveries) {
+      state.uexRuntime.drawerExpanded = true;
     }
 
     saveState(false);
     populateDatalists();
     updateUexStatusUI();
+    updateUexDiscoveryUI();
     renderPriceBook();
-    if (state.deadheadExpanded) renderDeadheadSuggestions();
     updateSalvageDraftPreview();
     renderSalvageBatches();
     renderRefineryDraftBatch();
@@ -2367,8 +2219,8 @@ async function syncUEXPrices(showUserToast = true) {
 
     saveState(false);
     updateUexStatusUI();
+    updateUexDiscoveryUI();
     renderPriceBook();
-    if (state.deadheadExpanded) renderDeadheadSuggestions();
     updateSalvageDraftPreview();
     renderSalvageBatches();
     renderRefineryDraftBatch();
@@ -2386,14 +2238,15 @@ async function syncUEXPrices(showUserToast = true) {
 
 function clearUexCache() {
   state.uexCache = null;
+  state.uexNewDiscoveries = { locations: [], commodities: [] };
   if (state.uexRuntime.status === 'LIVE') {
     state.uexRuntime.status = state.settings.uexEnabled ? 'FAILSAFE' : 'OFFLINE';
   }
   saveState(false);
   updateUexStatusUI();
+  updateUexDiscoveryUI();
   populateDatalists();
   renderPriceBook();
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
   updateSalvageDraftPreview();
   renderSalvageBatches();
   renderRefineryDraftBatch();
@@ -2563,10 +2416,6 @@ function selectActiveShip(shipId) {
   updateGalaxyToggleUI();
   updateHeaderKPIs();
   updateLegPreview();
-  const { freeScu } = getAvailableHoldAndBudget();
-  const capBadge = document.getElementById('dh-free-cap-badge');
-  if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
   renderRouteQueue();
   renderHoldSchematic();
 }
@@ -2577,10 +2426,6 @@ function toggleGalaxyHangarReserve() {
   populateShipDropdown();
   updateHeaderKPIs();
   updateLegPreview();
-  const { freeScu } = getAvailableHoldAndBudget();
-  const capBadge = document.getElementById('dh-free-cap-badge');
-  if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
   renderRouteQueue();
   renderHoldSchematic();
 }
@@ -2914,10 +2759,6 @@ function toggleLegLoaded(legId) {
   leg.loaded = !leg.loaded;
   saveState(true);
   updateHeaderKPIs();
-  const { freeScu } = getAvailableHoldAndBudget();
-  const capBadge = document.getElementById('dh-free-cap-badge');
-  if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
   renderRouteQueue();
   renderHoldSchematic();
 }
@@ -3451,7 +3292,6 @@ function exportBackupJSON() {
     refineryOrders: state.refineryOrders,
     salvageBatches: state.salvageBatches,
     crewWaypoints: state.crewWaypoints,
-    preflightItems: state.preflightItems,
     manualPrices: state.manualPrices,
     uexCache: state.uexCache,
     locations: state.locations
@@ -3474,7 +3314,6 @@ function importBackupJSON(event) {
       if (Array.isArray(parsed.refineryOrders)) state.refineryOrders = parsed.refineryOrders;
       if (Array.isArray(parsed.salvageBatches)) state.salvageBatches = parsed.salvageBatches;
       if (Array.isArray(parsed.crewWaypoints)) state.crewWaypoints = parsed.crewWaypoints;
-      if (Array.isArray(parsed.preflightItems)) state.preflightItems = parsed.preflightItems;
       if (parsed.manualPrices && typeof parsed.manualPrices === 'object') state.manualPrices = parsed.manualPrices;
       if (parsed.uexCache) state.uexCache = parsed.uexCache;
       if (Array.isArray(parsed.locations)) state.locations = parsed.locations;
@@ -3497,6 +3336,7 @@ function importBackupJSON(event) {
       populateDatalists();
       updateRefinerySoundUI();
       updateUexStatusUI();
+      updateUexDiscoveryUI();
       updateCrewStatusUI();
       renderAll();
       tickRefineryTimers();
@@ -3534,7 +3374,6 @@ function handleSavePriceEntry(e) {
   saveState(false);
   populateDatalists();
   renderPriceBook();
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
   updateSalvageDraftPreview();
   renderSalvageBatches();
   renderRefineryDraftBatch();
@@ -3549,7 +3388,6 @@ function clearManualPriceOverride(name) {
   saveState(false);
   populateDatalists();
   renderPriceBook();
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
   updateSalvageDraftPreview();
   renderSalvageBatches();
   renderRefineryDraftBatch();
