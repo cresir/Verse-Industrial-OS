@@ -80,7 +80,6 @@ const REFINERY_STATIONS = [
 // 15 Built-In Ships with Explicit Zone Capacities, Priorities & Physical Max Crate Footprints
 const BUILTIN_SHIPS = [
   {
-    {
     id: 'rsi-galaxy',
     name: 'RSI Galaxy (Cargo Module)',
     manufacturer: 'RSI',
