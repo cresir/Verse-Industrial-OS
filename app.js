@@ -3033,23 +3033,39 @@ function updateHeaderKPIs() {
 // DATALISTS, SYSTEM FILTERS & ADD LEG FORM
 // =========================================================================
 function populateDatalists() {
-  const catalog = getMergedCommodityCatalog();
-  const commList = document.getElementById('commodity-datalist');
-  commList.innerHTML = catalog.map(p =>
-    `<option value="${escapeHtml(p.name)}">${escapeHtml(p.category)} (${p.system})${p.illegal ? ' [CONTRABAND]' : ''}</option>`
-  ).join('');
+  try {
+    const catalog = getMergedCommodityCatalog();
+    const commList = document.getElementById('commodity-datalist');
+    if (commList && Array.isArray(catalog)) {
+      commList.innerHTML = catalog
+        .filter(p => p && p.name)
+        .map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.category || '')} (${escapeHtml(p.system || 'STANTON')})${p.illegal ? ' [CONTRABAND]' : ''}</option>`)
+        .join('');
+    }
+  } catch (err) {
+    console.warn('Commodity datalist fallback:', err);
+    const commList = document.getElementById('commodity-datalist');
+    if (commList && typeof DEFAULT_COMMODITIES !== 'undefined') {
+      commList.innerHTML = DEFAULT_COMMODITIES.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('');
+    }
+  }
 
   refreshLocationDatalist();
 }
 
 function refreshLocationDatalist() {
   const locList = document.getElementById('location-datalist');
-  const filtered = state.locations.filter(l =>
-    state.systemFilter === 'ALL' || l.system === state.systemFilter
+  if (!locList) return;
+  const sourceLocs = (Array.isArray(state.locations) && state.locations.length)
+    ? state.locations
+    : (typeof DEFAULT_LOCATIONS !== 'undefined' ? DEFAULT_LOCATIONS : []);
+  const filtered = sourceLocs.filter(l =>
+    l && l.name && (state.systemFilter === 'ALL' || l.system === state.systemFilter)
   );
-  document.getElementById('loc-db-count').textContent = filtered.length;
+  const countEl = document.getElementById('loc-db-count');
+  if (countEl) countEl.textContent = filtered.length;
   locList.innerHTML = filtered.map(l =>
-    `<option value="${escapeHtml(l.name)}">[${l.system}]</option>`
+    `<option value="${escapeHtml(l.name)}">[${escapeHtml(l.system || 'STANTON')}]</option>`
   ).join('');
 }
 
@@ -3057,6 +3073,7 @@ function setSystemFilter(sys) {
   state.systemFilter = sys;
   ['ALL', 'STANTON', 'PYRO', 'NYX'].forEach(key => {
     const btn = document.getElementById(`sys-chip-${key}`);
+    if (!btn) return;
     if (key === sys) {
       btn.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold accent-bg-soft border';
     } else {
