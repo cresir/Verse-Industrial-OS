@@ -24,6 +24,8 @@ let state = {
   crewWaypoints: [],
   preflightItems: [],
   preflightExpanded: false,
+  quantumFuelExpanded: false,
+  threatIntelExpanded: false,
   deadheadExpanded: false,
   refDraftMinerals: [
     { mineral: 'Quantanium', scu: 16 },
@@ -211,6 +213,240 @@ function applyZoneSafeCapToLeg(legId, safeCap) {
   saveState(true);
   renderAll();
   showToast(`Updated ${leg.commodity} Max Box Cap to ${safeCap} SCU.`, 'emerald');
+}
+
+// =========================================================================
+// QUANTUM FUEL & JUMP ESTIMATOR
+// =========================================================================
+function toggleQuantumFuelDrawer() {
+  state.quantumFuelExpanded = !state.quantumFuelExpanded;
+  const body = document.getElementById('qf-collapsible-body');
+  const btn = document.getElementById('qf-drawer-toggle-btn');
+  if (!body || !btn) return;
+  if (state.quantumFuelExpanded) {
+    body.classList.remove('hidden');
+    btn.innerHTML = 'Collapse &#9650;';
+    renderQuantumFuelEstimator();
+  } else {
+    body.classList.add('hidden');
+    btn.innerHTML = 'Open Fuel Calc &#9660;';
+  }
+}
+
+function resolveDriveProfile(ship) {
+  const sel = document.getElementById('qf-drive-class');
+  const chosen = sel ? sel.value : 'AUTO';
+  const profiles = {
+    LIGHT:      { tank: 1800,  basePerHop: 140, massFactor: 0.45, label: 'Light Hull' },
+    MEDIUM:     { tank: 4500,  basePerHop: 260, massFactor: 0.70, label: 'Medium Hauler' },
+    HEAVY:      { tank: 10500, basePerHop: 520, massFactor: 1.15, label: 'Heavy / Cap' },
+    INDUSTRIAL: { tank: 5200,  basePerHop: 310, massFactor: 0.85, label: 'Industrial' }
+  };
+  if (chosen && profiles[chosen]) return profiles[chosen];
+
+  const maxScu = ship ? getShipMaxSCU(ship) : 200;
+  if (maxScu >= 650) return profiles.HEAVY;
+  if (maxScu >= 150) return profiles.MEDIUM;
+  if (maxScu >= 40)  return profiles.INDUSTRIAL;
+  return profiles.LIGHT;
+}
+
+function renderQuantumFuelEstimator() {
+  const badge = document.getElementById('qf-status-badge');
+  const grid = document.getElementById('qf-summary-grid');
+  const note = document.getElementById('qf-advisory-note');
+  if (!badge || !grid || !note) return;
+
+  const ship = getActiveShip();
+  const profile = resolveDriveProfile(ship);
+  const hopDist = Math.max(5, parseFloat(document.getElementById('qf-hop-distance')?.value) || 35);
+  const reservePct = Math.max(0, Math.min(50, parseFloat(document.getElementById('qf-reserve-pct')?.value) || 15));
+
+  const legsCount = Math.max(1, state.queue.length);
+  const totalScu = state.queue.reduce((sum, l) => sum + (Number(l.scu) || 0), 0);
+  const distScale = hopDist / 35;
+
+  const perLegFuel = (profile.basePerHop + totalScu * profile.massFactor) * distScale;
+  const rawFuel = Math.round(legsCount * perLegFuel);
+  const budgetFuel = Math.round(rawFuel * (1 + reservePct / 100));
+  const refuelStops = profile.tank > 0 ? Math.max(0, Math.ceil(budgetFuel / profile.tank) - 1) : 0;
+
+  grid.innerHTML = `
+    <div class="mfd-subcard rounded-xl p-2.5">
+      <div class="text-[9px] uppercase text-slate-400">Est. QF Needed</div>
+      <div class="text-sm font-bold accent-text mt-0.5">${formatNum(budgetFuel)} QF</div>
+    </div>
+    <div class="mfd-subcard rounded-xl p-2.5">
+      <div class="text-[9px] uppercase text-slate-400">Tank (${profile.label})</div>
+      <div class="text-sm font-bold text-white mt-0.5">${formatNum(profile.tank)} QF</div>
+    </div>
+    <div class="mfd-subcard rounded-xl p-2.5">
+      <div class="text-[9px] uppercase text-slate-400">Refuel Stops</div>
+      <div class="text-sm font-bold ${refuelStops > 0 ? 'text-amber-300' : 'text-emerald-400'} mt-0.5">${refuelStops}</div>
+    </div>
+  `;
+
+  if (refuelStops > 0) {
+    badge.textContent = `REFUEL x${refuelStops}`;
+    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0';
+    note.innerHTML = `Projected draw of <strong class="text-amber-300">${formatNum(budgetFuel)} QF</strong> (incl. ${reservePct}% reserve) across <strong class="text-white">${legsCount}</strong> leg(s) and <strong class="text-white">${formatNum(totalScu)} SCU</strong> exceeds a single tank (${formatNum(profile.tank)} QF). Top off at a Lagrange/orbital station mid-circuit.`;
+  } else {
+    badge.textContent = 'FUEL OK';
+    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0';
+    note.innerHTML = `Projected draw of <strong class="text-emerald-300">${formatNum(budgetFuel)} QF</strong> (incl. ${reservePct}% reserve) fits inside a single <strong class="text-white">${formatNum(profile.tank)} QF</strong> tank for ${legsCount} leg(s) (${formatNum(totalScu)} SCU).`;
+  }
+}
+
+// =========================================================================
+// PIRATE / HAZARD ADVISORY & ALTERNATE STOP SUGGESTIONS
+// =========================================================================
+function toggleThreatDrawer() {
+  state.threatIntelExpanded = !state.threatIntelExpanded;
+  const body = document.getElementById('pirate-collapsible-body');
+  const btn = document.getElementById('pirate-drawer-toggle-btn');
+  if (!body || !btn) return;
+  if (state.threatIntelExpanded) {
+    body.classList.remove('hidden');
+    btn.innerHTML = 'Collapse &#9650;';
+    renderThreatAndAlternates();
+  } else {
+    body.classList.add('hidden');
+    btn.innerHTML = 'Open Intel &#9660;';
+  }
+}
+
+const HIGH_RISK_POI_KEYWORDS = [
+  'grim hex', 'jumptown', 'brio', 'nt-999', 'orphanage', 'buko',
+  'pyro', 'ruin station', 'checkmate', 'orbituary', 'patch city', 'endgame', 'gaslight'
+];
+
+const SAFE_ALTERNATE_TERMINALS = [
+  { name: 'Orison TDD (Crusader)', system: 'STANTON', tag: 'Safe Legal TDD' },
+  { name: 'Lorville CBD/TDD (Hurston)', system: 'STANTON', tag: 'Safe Legal TDD' },
+  { name: 'Area18 TDD (ArcCorp)', system: 'STANTON', tag: 'Safe Legal TDD' },
+  { name: 'New Babbage TDD (microTech)', system: 'STANTON', tag: 'Safe Legal TDD' },
+  { name: 'Everus Harbor (Hurston)', system: 'STANTON', tag: 'Orbital Port' },
+  { name: 'Port Tressler (microTech)', system: 'STANTON', tag: 'Orbital Port' },
+  { name: 'Baijini Point (ArcCorp)', system: 'STANTON', tag: 'Orbital Port' },
+  { name: 'Seraphim Station (Crusader)', system: 'STANTON', tag: 'Orbital Port' },
+  { name: 'Grim HEX (Yela Belt)', system: 'STANTON', tag: 'Outlaw / NQA Drop' },
+  { name: 'Ruin Station (Terminus)', system: 'PYRO', tag: 'Pyro Hub' },
+  { name: 'Levski Grand Barter (Delamar)', system: 'NYX', tag: 'Nyx Trade Hub' }
+];
+
+function renderThreatAndAlternates() {
+  const badge = document.getElementById('pirate-risk-badge');
+  const advList = document.getElementById('pirate-advisory-list');
+  const altList = document.getElementById('pirate-alternates-list');
+  if (!badge || !advList || !altList) return;
+
+  const draftCommName = (document.getElementById('leg-commodity')?.value || '').trim();
+  const draftPickup = (document.getElementById('leg-pickup')?.value || '').trim();
+  const draftDropoff = (document.getElementById('leg-dropoff')?.value || '').trim();
+  const commInfo = lookupCommodityByName(draftCommName);
+
+  const advisories = [];
+  let riskScore = 0;
+
+  const hasContrabandInDraft = !!(commInfo && commInfo.illegal);
+  const hasContrabandInQueue = state.queue.some(l => {
+    const info = lookupCommodityByName(l.commodity);
+    return !!(info && info.illegal);
+  });
+
+  if (hasContrabandInDraft || hasContrabandInQueue) {
+    riskScore += 2;
+    advisories.push({
+      level: 'HIGH',
+      text: 'Contraband / NQA cargo detected. Avoid UEE security scan checkpoints and clear legal TDDs.'
+    });
+  }
+
+  const locationsToScan = [draftPickup, draftDropoff, ...state.queue.flatMap(l => [l.pickup, l.dropoff])].filter(Boolean);
+  const matchedHotspots = new Set();
+  locationsToScan.forEach(loc => {
+    const low = loc.toLowerCase();
+    if (HIGH_RISK_POI_KEYWORDS.some(kw => low.includes(kw))) {
+      matchedHotspots.add(loc);
+    }
+  });
+
+  if (matchedHotspots.size > 0) {
+    riskScore += matchedHotspots.size >= 2 ? 2 : 1;
+    advisories.push({
+      level: matchedHotspots.size >= 2 ? 'HIGH' : 'MODERATE',
+      text: `Elevated interdiction / ambush risk near: ${Array.from(matchedHotspots).slice(0, 3).join(', ')}.`
+    });
+  }
+
+  if (state.queue.length >= 3) {
+    riskScore += 1;
+    advisories.push({
+      level: 'MODERATE',
+      text: `Multi-stop circuit (${state.queue.length} legs) increases exposure time—consider staging profits at an orbital port.`
+    });
+  }
+
+  if (advisories.length === 0) {
+    advisories.push({
+      level: 'LOW',
+      text: 'No contraband flags or known high-risk hot spots detected on your active leg or queued route.'
+    });
+  }
+
+  if (riskScore >= 2) {
+    badge.textContent = 'THREAT: HIGH';
+    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 shrink-0';
+  } else if (riskScore === 1) {
+    badge.textContent = 'THREAT: MOD';
+    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0';
+  } else {
+    badge.textContent = 'THREAT: LOW';
+    badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0';
+  }
+
+  advList.innerHTML = advisories.map(a => {
+    const cls = a.level === 'HIGH'
+      ? 'border-rose-500/45 bg-rose-950/30 text-rose-200'
+      : a.level === 'MODERATE'
+        ? 'border-amber-500/45 bg-amber-950/25 text-amber-200'
+        : 'border-emerald-500/35 bg-emerald-950/20 text-emerald-200';
+    return `
+      <div class="rounded-xl border px-3 py-2 text-[11px] font-mono-hud ${cls}">
+        <span class="font-bold mr-1.5">[${a.level}]</span>${escapeHtml(a.text)}
+      </div>
+    `;
+  }).join('');
+
+  const scope = state.systemFilter || 'ALL';
+  const filteredAlts = SAFE_ALTERNATE_TERMINALS
+    .filter(t => scope === 'ALL' || t.system === scope)
+    .filter(t => {
+      const nameLow = t.name.toLowerCase();
+      return nameLow !== draftDropoff.toLowerCase() && nameLow !== draftPickup.toLowerCase();
+    })
+    .slice(0, 3);
+
+  altList.innerHTML = filteredAlts.map(alt => `
+    <div class="mfd-subcard rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+      <div class="min-w-0">
+        <div class="font-semibold text-white truncate">${escapeHtml(alt.name)}</div>
+        <div class="text-[10px] font-mono-hud text-slate-400">[${alt.system}] &bull; ${escapeHtml(alt.tag)}</div>
+      </div>
+      <button type="button" onclick="applyAlternateLocation('${escapeHtml(alt.name).replace(/'/g, "\\'")}')"
+        class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-bold accent-bg-soft border hover:opacity-90 shrink-0">
+        Set Drop
+      </button>
+    </div>
+  `).join('');
+}
+
+function applyAlternateLocation(locName) {
+  const dropInput = document.getElementById('leg-dropoff');
+  if (!dropInput) return;
+  dropInput.value = locName;
+  renderThreatAndAlternates();
+  showToast(`Updated Drop Location to ${locName}.`, 'emerald');
 }
 
 // =========================================================================
@@ -652,6 +888,8 @@ function renderAll() {
   updateHeaderKPIs();
   updateLegPreview();
   renderPreflightChecklist();
+  renderQuantumFuelEstimator();
+  renderThreatAndAlternates();
   const { freeScu } = getAvailableHoldAndBudget();
   const capBadge = document.getElementById('dh-free-cap-badge');
   if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
@@ -2735,6 +2973,7 @@ function selectActiveShip(shipId) {
   saveState(true);
   updateHeaderKPIs();
   updateLegPreview();
+  renderQuantumFuelEstimator();
   const { freeScu } = getAvailableHoldAndBudget();
   const capBadge = document.getElementById('dh-free-cap-badge');
   if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
@@ -2825,6 +3064,7 @@ function setSystemFilter(sys) {
     }
   });
   refreshLocationDatalist();
+  renderThreatAndAlternates();
 }
 
 function setLegMode(mode) {
@@ -2884,6 +3124,7 @@ function onCommodityInput(val) {
       setPriceSourceBadge('[CUSTOM / UNLISTED]', 'DEFAULT');
     }
     updateLegPreview();
+    renderThreatAndAlternates();
     return;
   }
   if (state.legMode === 'TRADE') {
@@ -2895,6 +3136,7 @@ function onCommodityInput(val) {
     setPriceSourceBadge(item.sourceLabel, item.sourceType);
   }
   updateLegPreview();
+  renderThreatAndAlternates();
 }
 
 function onManualPriceEdit() {
@@ -3043,6 +3285,7 @@ function toggleLegLoaded(legId) {
   leg.loaded = !leg.loaded;
   saveState(true);
   updateHeaderKPIs();
+  renderQuantumFuelEstimator();
   const { freeScu } = getAvailableHoldAndBudget();
   const capBadge = document.getElementById('dh-free-cap-badge');
   if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
@@ -3758,6 +4001,7 @@ function useCommodityInPlanner(name) {
   document.getElementById('leg-sell-price').value = item.sell;
   setPriceSourceBadge(item.sourceLabel, item.sourceType);
   updateLegPreview();
+  renderThreatAndAlternates();
   showToast(`Loaded ${item.name} into Route Planner.`, 'accent');
 }
 
@@ -3808,6 +4052,7 @@ function handleCreateCustomShip(e) {
   renderHoldSchematic();
   updateHeaderKPIs();
   updateLegPreview();
+  renderQuantumFuelEstimator();
   document.getElementById('cs-name').value = '';
   showToast(`Registered ${name} (${getShipMaxSCU(newShip)} SCU)!`, 'emerald');
 }
@@ -3823,6 +4068,7 @@ function deleteCustomShip(shipId) {
   renderHoldSchematic();
   updateHeaderKPIs();
   updateLegPreview();
+  renderQuantumFuelEstimator();
   showToast('Custom hull removed.', 'accent');
 }
 
