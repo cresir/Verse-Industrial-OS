@@ -331,7 +331,7 @@
     <!-- ===================================================================== -->
     <section id="tab-planner" class="grid grid-cols-1 xl:grid-cols-12 gap-5">
 
-      <!-- LEFT COLUMN (5 COLS): MULTI-LEG ROUTE BUILDER, DEADHEAD FILLER & QUEUE -->
+      <!-- LEFT COLUMN (5 COLS): MULTI-LEG ROUTE BUILDER, QUANTUM FUEL, THREAT/ALT ROUTES, DEADHEAD & QUEUE -->
       <div class="xl:col-span-5 flex flex-col gap-5">
 
         <!-- Add Route Leg Form -->
@@ -442,12 +442,14 @@
                 <label for="leg-pickup" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Pickup Location</label>
                 <input type="text" id="leg-pickup" list="location-datalist" required
                   placeholder="Search origin outpost/port..."
+                  oninput="renderThreatAndAlternates()"
                   class="w-full mfd-input rounded-xl px-3 py-2 text-xs" />
               </div>
               <div>
                 <label for="leg-dropoff" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Drop Location</label>
                 <input type="text" id="leg-dropoff" list="location-datalist" required
                   placeholder="Search destination TDD/port..."
+                  oninput="renderThreatAndAlternates()"
                   class="w-full mfd-input rounded-xl px-3 py-2 text-xs" />
               </div>
               <datalist id="location-datalist"></datalist>
@@ -515,6 +517,101 @@
               </button>
             </div>
           </form>
+        </div>
+
+        <!-- COLLAPSIBLE QUANTUM FUEL & JUMP ESTIMATOR -->
+        <div class="mfd-card rounded-2xl overflow-hidden transition-all">
+          <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-black/25">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="qf-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
+                FUEL OK
+              </span>
+              <span class="font-hud text-sm font-bold uppercase tracking-wide text-white truncate">
+                Quantum Fuel &amp; Jump Estimator
+              </span>
+            </div>
+            <button type="button" onclick="toggleQuantumFuelDrawer()" id="qf-drawer-toggle-btn"
+              class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-semibold mfd-subcard hover:border-[var(--accent-primary)] text-slate-200 shrink-0">
+              Open Fuel Calc &#9660;
+            </button>
+          </div>
+
+          <div id="qf-collapsible-body" class="hidden p-4 space-y-3 border-t border-[var(--border-hud)]">
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              Estimates Quantum Fuel draw across your queued legs and mass load so you can spot low-margin stretches or plan a refuel stop before jumping.
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label for="qf-drive-class" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Hull / Drive Class</label>
+                <select id="qf-drive-class" onchange="renderQuantumFuelEstimator()"
+                  class="w-full mfd-input rounded-lg px-2 py-1.5 text-xs font-mono-hud">
+                  <option value="AUTO" selected>Auto (From Active Hull)</option>
+                  <option value="LIGHT">Light / Small (1.8k QF)</option>
+                  <option value="MEDIUM">Medium Hauler (4.5k QF)</option>
+                  <option value="HEAVY">Heavy / Cap (10.5k QF)</option>
+                  <option value="INDUSTRIAL">Miner / Salvager (5.2k QF)</option>
+                </select>
+              </div>
+              <div>
+                <label for="qf-hop-distance" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Avg Hop (M km)</label>
+                <input type="number" id="qf-hop-distance" min="5" max="120" step="5" value="35"
+                  oninput="renderQuantumFuelEstimator()"
+                  class="w-full mfd-input rounded-xl px-2.5 py-1.5 text-xs font-mono-hud" />
+              </div>
+              <div>
+                <label for="qf-reserve-pct" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Safety Reserve %</label>
+                <input type="number" id="qf-reserve-pct" min="0" max="50" step="5" value="15"
+                  oninput="renderQuantumFuelEstimator()"
+                  class="w-full mfd-input rounded-xl px-2.5 py-1.5 text-xs font-mono-hud" />
+              </div>
+            </div>
+
+            <div id="qf-summary-grid" class="grid grid-cols-3 gap-2 text-xs font-mono-hud">
+              <!-- Rendered dynamically by JS -->
+            </div>
+
+            <div id="qf-advisory-note" class="mfd-subcard rounded-xl px-3 py-2 text-[11px] font-mono-hud text-slate-300">
+              <!-- Rendered dynamically by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- COLLAPSIBLE PIRATE / HAZARD ADVISORY & ALTERNATE STOP SUGGESTIONS -->
+        <div class="mfd-card rounded-2xl overflow-hidden transition-all">
+          <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-black/25">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="pirate-risk-badge" class="px-2 py-0.5 rounded text-[10px] font-mono-hud font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
+                THREAT: LOW
+              </span>
+              <span class="font-hud text-sm font-bold uppercase tracking-wide text-white truncate">
+                Pirate / Hazard Advisory &amp; Alternate Stops
+              </span>
+            </div>
+            <button type="button" onclick="toggleThreatDrawer()" id="pirate-drawer-toggle-btn"
+              class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-semibold mfd-subcard hover:border-[var(--accent-primary)] text-slate-200 shrink-0">
+              Open Intel &#9660;
+            </button>
+          </div>
+
+          <div id="pirate-collapsible-body" class="hidden p-4 space-y-3 border-t border-[var(--border-hud)]">
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              Evaluates your current leg and queued circuit for contraband/NQA exposure, outlaw or high-traffic POIs, and long hops—then offers safer or cleaner alternate terminals.
+            </p>
+
+            <div id="pirate-advisory-list" class="space-y-2">
+              <!-- Rendered dynamically by JS -->
+            </div>
+
+            <div class="pt-2 border-t border-[var(--border-hud)] space-y-2">
+              <div class="text-[10px] font-mono-hud uppercase text-slate-400">
+                Suggested Alternate Terminals (1-Click Apply)
+              </div>
+              <div id="pirate-alternates-list" class="space-y-1.5">
+                <!-- Rendered dynamically by JS -->
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- COLLAPSIBLE DEADHEAD / EN-ROUTE EMPTY HOLD FILLER FINDER -->
