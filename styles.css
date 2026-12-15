@@ -103,8 +103,8 @@ body {
   color: var(--text-main);
   background-image:
     radial-gradient(circle at 15% 10%, var(--accent-soft), transparent 36%),
-    linear-gradient(to bottom, rgba(255,255,255,0.015) 1px, transparent 1px),
-    linear-gradient(to right, rgba(255,255,255,0.015) 1px, transparent 1px);
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
   background-size: 100% 100%, 32px 32px, 32px 32px;
 }
 
@@ -116,8 +116,13 @@ body[data-theme="GATAC"] {
     linear-gradient(to right, rgba(192, 132, 252, 0.025) 1px, transparent 1px);
 }
 
-.font-hud { font-family: 'Rajdhani', sans-serif; }
-.font-mono-hud { font-family: 'JetBrains Mono', monospace; }
+.font-hud {
+  font-family: 'Rajdhani', sans-serif;
+}
+
+.font-mono-hud {
+  font-family: 'JetBrains Mono', monospace;
+}
 
 .mfd-card {
   background-color: var(--bg-panel);
@@ -134,11 +139,28 @@ body[data-theme="GATAC"] .mfd-card {
   border: 1px solid var(--border-hud);
 }
 
-.accent-text { color: var(--accent-primary); }
-.alien-secondary-text { color: var(--alien-gold); }
-.accent-bg { background-color: var(--accent-primary); color: #05080f; }
-.accent-bg-soft { background-color: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-primary); }
-.accent-border { border-color: var(--accent-border); }
+.accent-text {
+  color: var(--accent-primary);
+}
+
+.alien-secondary-text {
+  color: var(--alien-gold);
+}
+
+.accent-bg {
+  background-color: var(--accent-primary);
+  color: #05080f;
+}
+
+.accent-bg-soft {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-primary);
+}
+
+.accent-border {
+  border-color: var(--accent-border);
+}
 
 .mfd-input {
   background-color: rgba(4, 8, 16, 0.78);
@@ -153,7 +175,49 @@ body[data-theme="GATAC"] .mfd-card {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: rgba(0,0,0,0.25); }
-::-webkit-scrollbar-thumb { background: var(--border-hud); border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
+/* MFD BOOT-UP SPLASH SCREEN */
+#mfd-boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background-color: var(--bg-base);
+  background-image:
+    radial-gradient(circle at 50% 35%, var(--accent-soft), transparent 48%),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+
+#mfd-boot-splash.boot-fade-out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.boot-ring {
+  animation: bootPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes bootPulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft), inset 0 0 18px var(--accent-soft); }
+  50% { box-shadow: 0 0 26px 4px var(--accent-soft), inset 0 0 26px var(--accent-soft); }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-hud);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-primary);
+}
