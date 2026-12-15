@@ -6,7 +6,6 @@ let state = {
     theme: 'GATAC',
     walletBalance: 1500000,
     activeShipId: 'rsi-galaxy',
-    galaxyReserveHangar: false,
     uexEnabled: false,
     uexToken: '',
     uexUseProxy: false,
@@ -54,6 +53,65 @@ let state = {
   },
   refineryTickerInterval: null
 };
+
+// =========================================================================
+// MFD BOOT-UP SPLASH CONTROLLER
+// =========================================================================
+let bootTimers = [];
+let bootDismissed = false;
+
+function runBootSplashSequence() {
+  const splash = document.getElementById('mfd-boot-splash');
+  if (!splash) return;
+
+  const steps = [
+    { pct: 36, log: '>> LOADED: LIFO BOX TETRIS GRID CALCULATOR ... <span class="text-emerald-400">OK</span>', delay: 220 },
+    { pct: 68, log: '>> LOADED: MASTER COMMODITY PRICE BOOK ... <span class="text-emerald-400">OK</span>', delay: 520 },
+    { pct: 88, log: '>> CALIBRATING: FREIGHT ELEVATOR TRACTOR SYSTEMS ... <span class="text-emerald-400">OK</span>', delay: 840 },
+    { pct: 100, log: '>> MFD BUS ONLINE — READY FOR SORTIE', delay: 1120 }
+  ];
+
+  const onKeySkip = () => dismissBootSplash(true);
+  window.addEventListener('keydown', onKeySkip, { once: true });
+
+  steps.forEach(s => {
+    const t = setTimeout(() => {
+      if (bootDismissed) return;
+      const bar = document.getElementById('boot-progress-bar');
+      const pctEl = document.getElementById('boot-pct-label');
+      const logEl = document.getElementById('boot-log-lines');
+      if (bar) bar.style.width = `${s.pct}%`;
+      if (pctEl) pctEl.textContent = `${s.pct}%`;
+      if (logEl) {
+        const line = document.createElement('div');
+        line.innerHTML = s.log;
+        logEl.appendChild(line);
+      }
+    }, s.delay);
+    bootTimers.push(t);
+  });
+
+  const endTimer = setTimeout(() => dismissBootSplash(false), 1450);
+  bootTimers.push(endTimer);
+}
+
+function dismissBootSplash(manualSkip = false) {
+  if (bootDismissed) return;
+  bootDismissed = true;
+  bootTimers.forEach(id => clearTimeout(id));
+  bootTimers = [];
+
+  const splash = document.getElementById('mfd-boot-splash');
+  if (splash) {
+    splash.classList.add('boot-fade-out');
+    setTimeout(() => {
+      if (splash && splash.parentNode) splash.remove();
+    }, 380);
+  }
+  if (manualSkip) {
+    showToast('Boot sequence bypassed — MFD ready.', 'accent');
+  }
+}
 
 // =========================================================================
 // BOX TETRIS & HULL FOOTPRINT CALCULATOR ENGINE
@@ -446,6 +504,7 @@ function initApp() {
   updateCrewStatusUI();
   updateLegPreview();
   renderAll();
+  runBootSplashSequence();
 
   if (state.refineryTickerInterval) clearInterval(state.refineryTickerInterval);
   state.refineryTickerInterval = setInterval(tickRefineryTimers, 1000);
@@ -467,9 +526,8 @@ function loadState() {
 
     const savedShips = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHIPS));
     if (Array.isArray(savedShips) && savedShips.length) {
-      const existingIds = new Set(savedShips.map(s => s.id));
-      const missingBuiltins = BUILTIN_SHIPS.filter(b => !existingIds.has(b.id));
-      state.ships = [...savedShips, ...JSON.parse(JSON.stringify(missingBuiltins))];
+      const customShips = savedShips.filter(s => !s.builtin && !BUILTIN_SHIPS.some(b => b.id === s.id));
+      state.ships = [...JSON.parse(JSON.stringify(BUILTIN_SHIPS)), ...customShips];
     } else {
       state.ships = JSON.parse(JSON.stringify(BUILTIN_SHIPS));
     }
@@ -1920,7 +1978,6 @@ async function pushCrewRoomSnapshot(showUserToast = false) {
     updatedAt: Date.now(),
     updatedBy: author,
     activeShipId: state.settings.activeShipId,
-    galaxyReserveHangar: !!state.settings.galaxyReserveHangar,
     queue: state.queue,
     ledger: state.ledger,
     refineryOrders: state.refineryOrders,
@@ -1955,9 +2012,6 @@ function applyRemoteCrewPayload(data) {
   try {
     if (data.activeShipId && state.ships.some(s => s.id === data.activeShipId)) {
       state.settings.activeShipId = data.activeShipId;
-    }
-    if (typeof data.galaxyReserveHangar === 'boolean') {
-      state.settings.galaxyReserveHangar = data.galaxyReserveHangar;
     }
     if (Array.isArray(data.queue)) {
       state.queue = data.queue;
@@ -2659,12 +2713,7 @@ function getActiveShip() {
 }
 
 function getEffectiveZones(ship) {
-  return ship.zones.map(z => {
-    if (ship.id === 'rsi-galaxy' && z.isGalaxyHangar && state.settings.galaxyReserveHangar) {
-      return { ...z, effectiveCapacity: 0, reservedNote: 'RESERVED FOR ARGO ATLS / XXS SNUB' };
-    }
-    return { ...z, effectiveCapacity: z.capacity, reservedNote: '' };
-  });
+  return ship.zones.map(z => ({ ...z, effectiveCapacity: z.capacity, reservedNote: '' }));
 }
 
 function getShipMaxSCU(ship) {
@@ -2679,13 +2728,11 @@ function populateShipDropdown() {
       ${escapeHtml(s.name)} (${cap} SCU)
     </option>`;
   }).join('');
-  updateGalaxyToggleUI();
 }
 
 function selectActiveShip(shipId) {
   state.settings.activeShipId = shipId;
   saveState(true);
-  updateGalaxyToggleUI();
   updateHeaderKPIs();
   updateLegPreview();
   const { freeScu } = getAvailableHoldAndBudget();
@@ -2694,49 +2741,6 @@ function selectActiveShip(shipId) {
   if (state.deadheadExpanded) renderDeadheadSuggestions();
   renderRouteQueue();
   renderHoldSchematic();
-}
-
-function toggleGalaxyHangarReserve() {
-  state.settings.galaxyReserveHangar = !state.settings.galaxyReserveHangar;
-  saveState(true);
-  populateShipDropdown();
-  updateHeaderKPIs();
-  updateLegPreview();
-  const { freeScu } = getAvailableHoldAndBudget();
-  const capBadge = document.getElementById('dh-free-cap-badge');
-  if (capBadge) capBadge.textContent = `${freeScu} SCU FREE`;
-  if (state.deadheadExpanded) renderDeadheadSuggestions();
-  renderRouteQueue();
-  renderHoldSchematic();
-}
-
-function updateGalaxyToggleUI() {
-  const isGalaxy = state.settings.activeShipId === 'rsi-galaxy';
-  const deskWrap = document.getElementById('galaxy-atls-toggle-wrap');
-  const mobWrap = document.getElementById('galaxy-atls-mobile-wrap');
-  const deskBtn = document.getElementById('galaxy-atls-btn');
-  const mobBtn = document.getElementById('galaxy-atls-btn-mobile');
-
-  if (!isGalaxy) {
-    deskWrap.classList.add('hidden');
-    deskWrap.classList.remove('sm:flex');
-    mobWrap.classList.add('hidden');
-    return;
-  }
-
-  deskWrap.classList.remove('hidden');
-  deskWrap.classList.add('sm:flex');
-  mobWrap.classList.remove('hidden');
-
-  if (state.settings.galaxyReserveHangar) {
-    deskBtn.textContent = 'ATLS / Snub Reserved (656 SCU)';
-    deskBtn.className = 'mt-0.5 px-3 py-1.5 rounded-xl text-xs font-mono-hud font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/45 transition-all';
-    mobBtn.textContent = 'Rear Bay: ATLS / Snub Reserved (656 SCU)';
-  } else {
-    deskBtn.textContent = 'Cargo Mode (720 SCU)';
-    deskBtn.className = 'mt-0.5 px-3 py-1.5 rounded-xl text-xs font-mono-hud font-semibold accent-bg-soft border transition-all';
-    mobBtn.textContent = 'Rear Bay: Cargo Mode (720 SCU)';
-  }
 }
 
 // =========================================================================
