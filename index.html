@@ -12,6 +12,54 @@
 </head>
 <body data-theme="GATAC" class="min-h-screen flex flex-col selection:bg-purple-500/30">
 
+  <!-- MFD BOOT-UP DIAGNOSTIC SPLASH -->
+  <div id="mfd-boot-splash" onclick="dismissBootSplash(true)" title="Click anywhere to skip boot sequence"
+    class="flex items-center justify-center p-4 cursor-pointer select-none">
+    <div class="mfd-card rounded-2xl max-w-xl w-full p-5 sm:p-7 space-y-5 border border-[var(--accent-border)]">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-hud)]">
+        <div class="font-mono-hud text-[11px] uppercase tracking-wider accent-text font-bold">
+          VERSE INDUSTRIAL OS // SYSTEM BOOT v4.10.3
+        </div>
+        <button type="button" onclick="event.stopPropagation(); dismissBootSplash(true);"
+          class="px-2.5 py-1 rounded-lg text-[10px] font-mono-hud uppercase mfd-subcard text-slate-300 hover:text-white border border-[var(--border-hud)]">
+          Skip Boot &rarr;
+        </button>
+      </div>
+
+      <div class="flex flex-col items-center text-center space-y-2 py-1">
+        <div class="boot-ring w-16 h-16 rounded-2xl accent-bg-soft border flex items-center justify-center">
+          <svg class="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+          </svg>
+        </div>
+        <h2 id="boot-headline" class="font-hud text-xl sm:text-2xl font-bold uppercase tracking-wider text-white pt-1">
+          BOOTING OPERATING SYSTEM...
+        </h2>
+        <p id="boot-subline" class="text-[11px] font-mono-hud uppercase text-slate-400">
+          INITIALIZING TACTICAL CARGO &amp; CO-OP MFD
+        </p>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs font-mono-hud">
+          <span id="boot-pct-label" class="accent-text font-bold">18%</span>
+          <span class="text-[10px] text-slate-400 uppercase">MFD RELAY BUS</span>
+        </div>
+        <div class="w-full h-3 bg-black/70 rounded-full overflow-hidden border border-[var(--border-hud)] p-0.5">
+          <div id="boot-progress-bar" class="h-full rounded-full accent-bg transition-all duration-150" style="width: 18%"></div>
+        </div>
+      </div>
+
+      <div id="boot-log-lines" class="mfd-subcard rounded-xl p-3 font-mono-hud text-[11px] space-y-1 text-slate-300">
+        <div>&gt;&gt; POWERING MFD BACKPLANE ... <span class="text-emerald-400">OK</span></div>
+      </div>
+
+      <div class="text-center text-[10px] font-mono-hud uppercase tracking-wider text-slate-400">
+        [PRESS ANY KEY OR CLICK TO SKIP BOOT]
+      </div>
+    </div>
+  </div>
+
   <!-- TOP MFD COMMAND HEADER -->
   <header class="sticky top-0 z-40 backdrop-blur-md bg-[#050912]/92 border-b border-[var(--border-hud)]">
     <div class="max-w-[1600px] mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -603,20 +651,11 @@
         <!-- Ship Selector & Hold Controls -->
         <div class="mfd-card rounded-2xl p-4 sm:p-5">
           <div class="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-[var(--border-hud)]">
-            <div class="flex items-center gap-3">
-              <div>
-                <label for="active-ship-select" class="block text-[10px] font-mono-hud uppercase text-slate-400">Active Hull Profile</label>
-                <select id="active-ship-select" onchange="selectActiveShip(this.value)"
-                  class="mfd-input rounded-xl px-3 py-1.5 text-sm font-hud font-bold tracking-wide mt-0.5">
-                </select>
-              </div>
-              <div id="galaxy-atls-toggle-wrap" class="hidden sm:flex flex-col">
-                <span class="text-[10px] font-mono-hud uppercase text-slate-400">Rear Bay Config</span>
-                <button type="button" id="galaxy-atls-btn" onclick="toggleGalaxyHangarReserve()"
-                  class="mt-0.5 px-3 py-1.5 rounded-xl text-xs font-mono-hud font-semibold accent-bg-soft border transition-all">
-                  Cargo Mode (720 SCU)
-                </button>
-              </div>
+            <div>
+              <label for="active-ship-select" class="block text-[10px] font-mono-hud uppercase text-slate-400">Active Hull Profile</label>
+              <select id="active-ship-select" onchange="selectActiveShip(this.value)"
+                class="mfd-input rounded-xl px-3 py-1.5 text-sm font-hud font-bold tracking-wide mt-0.5">
+              </select>
             </div>
 
             <!-- Hold Summary Badges -->
@@ -638,14 +677,6 @@
                 <span id="hold-proj-profit" class="text-emerald-400 font-bold ml-1">+0 ¤</span>
               </div>
             </div>
-          </div>
-
-          <!-- Mobile Galaxy Rear Bay Toggle -->
-          <div id="galaxy-atls-mobile-wrap" class="sm:hidden mb-3">
-            <button type="button" id="galaxy-atls-btn-mobile" onclick="toggleGalaxyHangarReserve()"
-              class="w-full px-3 py-2 rounded-xl text-xs font-mono-hud font-semibold accent-bg-soft border">
-              Rear Bay: Cargo Mode (720 SCU)
-            </button>
           </div>
 
           <!-- LIFO Tactical Loading Advisory Banner -->
