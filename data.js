@@ -88,7 +88,7 @@ const BUILTIN_SHIPS = [
       { id: 'galaxy-center', name: 'Center Lift Bay (Fast Drop)', capacity: 144, priority: 1, maxCrateSize: 32 },
       { id: 'galaxy-port', name: 'Port Side Cargo Grid', capacity: 256, priority: 2, maxCrateSize: 32 },
       { id: 'galaxy-stbd', name: 'Starboard Side Cargo Grid', capacity: 256, priority: 2, maxCrateSize: 32 },
-      { id: 'galaxy-rear', name: 'Rear Bay Grid', capacity: 64, priority: 3, maxCrateSize: 32, isGalaxyHangar: true }
+      { id: 'galaxy-rear', name: 'Rear Bay Grid', capacity: 64, priority: 3, maxCrateSize: 32 }
     ]
   },
   {
