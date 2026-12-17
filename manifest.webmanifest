@@ -1,0 +1,19 @@
+{
+  "name": "Verse Industrial OS // Star Citizen 4.10.3 MFD",
+  "short_name": "Verse Ind OS",
+  "description": "Star Citizen industrial cargo, Box Tetris, LIFO hold planner, refinery timers, salvage relay, and multicrew MFD.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#050912",
+  "theme_color": "#050912",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23050912'/%3E%3Crect x='36' y='36' width='440' height='440' rx='72' fill='none' stroke='%23a855f7' stroke-width='20'/%3E%3Cpath d='M256 120L388 188V324L256 392L124 324V188L256 120Z' fill='none' stroke='%23a855f7' stroke-width='22' stroke-linejoin='round'/%3E%3Cpath d='M256 120V392M124 188L256 256L388 188' fill='none' stroke='%2338bdf8' stroke-width='18' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
