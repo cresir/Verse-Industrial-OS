@@ -12,7 +12,7 @@
   <!-- PWA Manifest & Theme -->
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#050912" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 </head>
 <body data-theme="GATAC" class="min-h-screen flex flex-col selection:bg-purple-500/30">
@@ -115,7 +115,7 @@
         </button>
       </nav>
 
-      <!-- Refinery/Salvage Ticker Pill, Crew Sync Pill, UEX Master Pill, PDF Guides & Theme Switcher -->
+      <!-- Refinery/Salvage Ticker Pill, Crew Sync Pill, UEX Master Pill, PDF Guides & Theme/SFX Controls -->
       <div class="flex items-center gap-2 flex-wrap">
         <!-- Persistent Top-HUD Refinery & Salvage Ticker -->
         <button type="button" onclick="switchTab('refinery')" id="header-refinery-pill"
@@ -193,26 +193,26 @@
             <option value="ANVIL">ANVIL // Tactical Olive</option>
           </select>
         </div>
+
+        <!-- MFD Audio Alert Profile & Test Button -->
+        <div class="flex items-center rounded-xl border border-[var(--border-hud)] bg-slate-900/90 overflow-hidden">
+          <select id="audio-profile-select" onchange="setAudioProfile(this.value)"
+            title="Choose MFD synthesized sound alert profile"
+            class="bg-transparent text-xs font-mono-hud font-semibold text-slate-200 px-2.5 py-1.5 focus:outline-none cursor-pointer">
+            <option value="TACTICAL" class="bg-slate-900">SFX: Tactical</option>
+            <option value="INDUSTRIAL" class="bg-slate-900">SFX: Industrial</option>
+            <option value="ALIEN" class="bg-slate-900">SFX: Alien</option>
+            <option value="MUTED" class="bg-slate-900">SFX: Muted</option>
+          </select>
+          <button type="button" onclick="testMfdSound()"
+            title="Preview current audio profile"
+            class="px-2 py-1.5 text-[11px] font-mono-hud font-bold accent-text hover:bg-white/10 border-l border-[var(--border-hud)] transition-colors">
+            Test
+          </button>
+        </div>
       </div>
     </div>
 
-    <!-- MFD Audio Alert Profile & Test Button -->
-<div class="flex items-center rounded-xl border border-[var(--border-hud)] bg-slate-900/90 overflow-hidden">
-  <select id="audio-profile-select" onchange="setAudioProfile(this.value)"
-    title="Choose MFD synthesized sound alert profile"
-    class="bg-transparent text-xs font-mono-hud font-semibold text-slate-200 px-2.5 py-1.5 focus:outline-none cursor-pointer">
-    <option value="TACTICAL" class="bg-slate-900">SFX: Tactical</option>
-    <option value="INDUSTRIAL" class="bg-slate-900">SFX: Industrial</option>
-    <option value="ALIEN" class="bg-slate-900">SFX: Alien</option>
-    <option value="MUTED" class="bg-slate-900">SFX: Muted</option>
-  </select>
-  <button type="button" onclick="testMfdSound()"
-    title="Preview current audio profile"
-    class="px-2 py-1.5 text-[11px] font-mono-hud font-bold accent-text hover:bg-white/10 border-l border-[var(--border-hud)] transition-colors">
-    Test
-  </button>
-</div>
-   
     <!-- FAILSAFE ALERT BANNER (SHOWN AUTOMATICALLY IF UEX CIRCUIT BREAKER TRIPS) -->
     <div id="uex-failsafe-banner" class="hidden border-t border-amber-500/40 bg-amber-950/85 text-amber-200">
       <div class="max-w-[1600px] mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono-hud">
@@ -1954,6 +1954,7 @@
       </div>
     </section>
   </main>
+
   <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
