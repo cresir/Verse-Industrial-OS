@@ -4213,3 +4213,13 @@ function showToast(message, variant = 'accent') {
 }
 
 window.addEventListener('DOMContentLoaded', initApp);
+// =========================================================================
+// PWA SERVICE WORKER REGISTRATION
+// =========================================================================
+if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then((reg) => console.log('[PWA] Service Worker active:', reg.scope))
+      .catch((err) => console.warn('[PWA] Service Worker registration skipped:', err));
+  });
+}
