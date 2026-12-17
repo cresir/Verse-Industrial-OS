@@ -19,12 +19,20 @@ A living feature tracker and changelog for **Verse Industrial OS** (Star Citizen
 - [x] **Fleet & Custom Ship Builder (Tab 5):** Provides 15 built-in 4.10.3 hulls (with the 720 SCU **RSI Galaxy (Cargo Module)** as a standard base hull) plus a custom multi-zone cargo grid builder[cite: 1, 2, 3].
 - [x] **MFD Boot Splash & Documentation Links:** Skippable boot-up diagnostic overlay styled to the active manufacturer theme (`GATAC`, `RSI`, `DRAKE`, `MISC`, `CRUSADER`, `ARGO`, `ANVIL`) alongside links to `VerseIndustrialOS_Operator_Manual.pdf` and `Firebase_Multicrew_Server_Quick_Start.pdf`[cite: 1, 2, 4].
 
-### In Progress / Planned Backlog
-- [ ] **Repository `README.md`:** Add project overview, setup instructions, and links to live deployment and bundled PDF guides.
-- [ ] **Multi-Stop Circuit Summary Strip:** Surface total queued SCU, leg count, and combined net profit across all stops at a glance.
-- [ ] **Expanded Jump / Refuel Rules:** Refine multi-system jump and refuel planning if needed.
-- [ ] **Dedicated Navigation / Threat Tab (Optional):** Consider moving fuel and threat/alternate-route tools to a dedicated tab if Tab 1 becomes too crowded[cite: 1].
+## [v1.1.0]
 
+### Added
+* **Progressive Web App (PWA) Support:** Added `manifest.webmanifest` and network-first `sw.js` Service Worker (with `PWA_CONFIG` in `data.js`) so users can install Verse Industrial OS as a standalone desktop or mobile MFD window while keeping regular web URL access fully intact.
+* **Custom Web Audio MFD Sound Profiles:** Replaced the single refinery chime with a zero-dependency Web Audio synthesizer (`app.js`) supporting four selectable profiles (`TACTICAL`, `INDUSTRIAL`, `ALIEN`, `MUTED`) and distinct cues for refinery completions, crew waypoint/sync pings, contraband/high-risk warnings, and completed haul/salvage logs.
+* **Inline Header Audio Controls:** Added the SFX profile dropdown and **Test** preview button inline next to the `MFD:` theme selector in `index.html`.
+* **PWA Update Notifications:** Added an `updatefound` listener to the Service Worker registration in `app.js` that surfaces a toast notification when a newer build is ready to load.
+
+### Fixed
+* **Missing Script Include (`index.html`):** Restored `<script src="app.js"></script>` immediately after `<script src="data.js"></script>` to resolve the boot splash `dismissBootSplash is not defined` reference error.
+* **SFX Selector Layout (`index.html`):** Moved the audio profile selector and `Test` button inside the top header flex container so it sits cleanly inline beside the theme selector instead of rendering as a full-width banner row.
+
+### Maintenance Notes
+* When adding or removing static assets, update `PWA_CONFIG.APP_SHELL` and bump `PWA_CONFIG.CACHE_NAME` in `data.js` (e.g., `verse-industrial-os-v2`) so installed PWAs refresh cleanly.
 ---
 
 ## Changelog
