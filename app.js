@@ -14,7 +14,8 @@ let state = {
     fbRoomCode: '',
     fbHandle: 'Pilot-1',
     crewSplitPct: 50,
-    refineryChimeEnabled: true
+    refineryChimeEnabled: true,
+    audioProfile: 'TACTICAL'
   },
   ships: [],
   queue: [],
@@ -112,6 +113,107 @@ function dismissBootSplash(manualSkip = false) {
   }
   if (manualSkip) {
     showToast('Boot sequence bypassed — MFD ready.', 'accent');
+  }
+}
+
+// =========================================================================
+// MFD WEB AUDIO SYNTHESIZER & ALERT PROFILES
+// =========================================================================
+function setAudioProfile(profile) {
+  state.settings.audioProfile = profile;
+  state.settings.refineryChimeEnabled = profile !== 'MUTED';
+  saveState(false);
+  updateRefinerySoundUI();
+  if (profile !== 'MUTED') {
+    playMfdSound('refinery');
+  }
+}
+
+function testMfdSound() {
+  const profile = state.settings.audioProfile || 'TACTICAL';
+  if (profile === 'MUTED') {
+    showToast('Audio profile is currently set to MUTED.', 'amber');
+    return;
+  }
+  playMfdSound('refinery');
+}
+
+function playMfdSound(eventType = 'refinery') {
+  const profile = state.settings.audioProfile || 'TACTICAL';
+  if (profile === 'MUTED' || !state.settings.refineryChimeEnabled) return;
+
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const banks = {
+      TACTICAL: {
+        refinery: { type: 'triangle', notes: [587.33, 880], dur: 0.30, gap: 0.14, vol: 0.08 },
+        crew:     { type: 'sine',     notes: [1046.5, 1318.5], dur: 0.10, gap: 0.09, vol: 0.06 },
+        warning:  { type: 'sawtooth', notes: [220, 196], dur: 0.18, gap: 0.22, vol: 0.05 },
+        complete: { type: 'triangle', notes: [523.25, 659.25, 783.99], dur: 0.22, gap: 0.10, vol: 0.07 }
+      },
+      INDUSTRIAL: {
+        refinery: { type: 'square',   notes: [330, 440], dur: 0.24, gap: 0.18, vol: 0.04 },
+        crew:     { type: 'square',   notes: [660, 660], dur: 0.08, gap: 0.10, vol: 0.035 },
+        warning:  { type: 'sawtooth', notes: [165, 155], dur: 0.28, gap: 0.24, vol: 0.06 },
+        complete: { type: 'square',   notes: [261.63, 329.63, 392.00], dur: 0.18, gap: 0.12, vol: 0.04 }
+      },
+      ALIEN: {
+        refinery: { type: 'sine',     notes: [493.88, 739.99, 1108.73], dur: 0.38, gap: 0.11, vol: 0.07 },
+        crew:     { type: 'sine',     notes: [1174.66, 987.77], dur: 0.14, gap: 0.08, vol: 0.06 },
+        warning:  { type: 'triangle', notes: [293.66, 207.65], dur: 0.25, gap: 0.18, vol: 0.06 },
+        complete: { type: 'sine',     notes: [440, 659.25, 987.77], dur: 0.32, gap: 0.10, vol: 0.07 }
+      }
+    };
+
+    const preset = (banks[profile] || banks.TACTICAL)[eventType] || banks.TACTICAL.refinery;
+
+    preset.notes.forEach((freq, idx) => {
+      const start = now + idx * preset.gap;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = preset.type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(preset.vol, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + preset.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + preset.dur + 0.02);
+    });
+  } catch (e) {
+    console.warn('[Audio] Playback skipped:', e);
+  }
+}
+
+function playMfdChime() {
+  playMfdSound('refinery');
+}
+
+function toggleRefinerySound() {
+  if (state.settings.audioProfile === 'MUTED') {
+    setAudioProfile('TACTICAL');
+  } else {
+    setAudioProfile('MUTED');
+  }
+}
+
+function updateRefinerySoundUI() {
+  const btn = document.getElementById('ref-sound-btn');
+  const sel = document.getElementById('audio-profile-select');
+  const profile = state.settings.audioProfile || 'TACTICAL';
+  if (sel) sel.value = profile;
+
+  if (!btn) return;
+  if (profile !== 'MUTED') {
+    btn.textContent = `CHIME: ${profile}`;
+    btn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-bold accent-bg-soft border';
+  } else {
+    btn.textContent = 'CHIME: MUTED';
+    btn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-bold bg-slate-800 border border-slate-700 text-slate-400';
   }
 }
 
@@ -850,6 +952,10 @@ function loadState() {
     state.crewWaypoints = [];
   }
 
+  if (!state.settings.audioProfile) {
+    state.settings.audioProfile = state.settings.refineryChimeEnabled === false ? 'MUTED' : 'TACTICAL';
+  }
+
   if (!state.settings.uexEnabled) {
     state.uexRuntime.status = 'OFFLINE';
   } else if (state.uexCache) {
@@ -1155,6 +1261,7 @@ function logSalvageDirectToLedger(batchId) {
   saveState(true);
   renderAll();
   tickRefineryTimers();
+  playMfdSound('complete');
   showToast(`Logged direct salvage sale: ${net >= 0 ? '+' : ''}${formatNum(net)} ¤!`, 'emerald');
 }
 
@@ -1291,6 +1398,7 @@ function handleAddCrewWaypoint(e) {
   document.getElementById('wp-note').value = '';
   saveState(true);
   renderCrewWaypoints();
+  playMfdSound('crew');
   showToast(`Pinned crew waypoint: ${title}`, 'emerald');
 }
 
@@ -1368,7 +1476,7 @@ function renderCrewWaypoints() {
 }
 
 // =========================================================================
-// PHASE 2: REFINERY OPERATIONS, STATION BONUSES & LIVE COUNTDOWN TIMERS
+// REFINERY OPERATIONS, STATION BONUSES & LIVE COUNTDOWN TIMERS
 // =========================================================================
 function populateRefinerySelectors() {
   const stationSel = document.getElementById('ref-station');
@@ -1604,49 +1712,6 @@ function clearAllRefineryOrders() {
   renderRefineryOrders();
   tickRefineryTimers();
   showToast('Cleared all refinery work orders.', 'accent');
-}
-
-function toggleRefinerySound() {
-  state.settings.refineryChimeEnabled = !state.settings.refineryChimeEnabled;
-  saveState(false);
-  updateRefinerySoundUI();
-  if (state.settings.refineryChimeEnabled) {
-    playMfdChime();
-  }
-}
-
-function updateRefinerySoundUI() {
-  const btn = document.getElementById('ref-sound-btn');
-  if (!btn) return;
-  if (state.settings.refineryChimeEnabled) {
-    btn.textContent = 'CHIME: ON';
-    btn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-bold accent-bg-soft border';
-  } else {
-    btn.textContent = 'CHIME: MUTED';
-    btn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-mono-hud font-bold bg-slate-800 border border-slate-700 text-slate-400';
-  }
-}
-
-function playMfdChime() {
-  if (!state.settings.refineryChimeEnabled) return;
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    [587.33, 880].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.08, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.36);
-    });
-  } catch (e) {}
 }
 
 function formatCountdownHMS(ms) {
@@ -2275,6 +2340,11 @@ function applyRemoteCrewPayload(data) {
     updateCrewStatusUI();
     renderAll();
     tickRefineryTimers();
+
+    const myHandle = (state.settings.fbHandle || 'Pilot-1').trim();
+    if (data.updatedBy && data.updatedBy !== myHandle) {
+      playMfdSound('crew');
+    }
   } finally {
     state.crewRuntime.isApplyingRemote = false;
   }
@@ -3290,6 +3360,13 @@ function handleAddLeg(e) {
   populateDatalists();
   renderAll();
   const bd = computeBoxBreakdown(scu, crateSize);
+
+  const addedComm = lookupCommodityByName(commodity);
+  const lowDrop = dropoff.toLowerCase();
+  if ((addedComm && addedComm.illegal) || HIGH_RISK_POI_KEYWORDS.some(k => lowDrop.includes(k))) {
+    playMfdSound('warning');
+  }
+
   showToast(`Queued ${scu} SCU ${commodity} (${bd.totalLifts} boxes, Drop #${dropOrder}).`, 'emerald');
 }
 
@@ -3340,6 +3417,7 @@ function completeAndLogLeg(legId) {
 
   saveState(true);
   renderAll();
+  playMfdSound('complete');
   showToast(`Logged ${leg.commodity}: ${net >= 0 ? '+' : ''}${formatNum(Math.round(net))} ¤ credited!`, 'emerald');
 }
 
@@ -4213,13 +4291,25 @@ function showToast(message, variant = 'accent') {
 }
 
 window.addEventListener('DOMContentLoaded', initApp);
+
 // =========================================================================
-// PWA SERVICE WORKER REGISTRATION
+// PWA SERVICE WORKER REGISTRATION & UPDATE NOTIFICATION
 // =========================================================================
 if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js')
-      .then((reg) => console.log('[PWA] Service Worker active:', reg.scope))
+      .then((reg) => {
+        console.log('[PWA] Service Worker active:', reg.scope);
+        reg.addEventListener('updatefound', () => {
+          const newWorker = reg.installing;
+          if (!newWorker) return;
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              showToast('MFD update ready — close & reopen app (or press Ctrl+R) to load.', 'emerald');
+            }
+          });
+        });
+      })
       .catch((err) => console.warn('[PWA] Service Worker registration skipped:', err));
   });
 }
