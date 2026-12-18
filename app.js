@@ -866,6 +866,235 @@ function queueDeadheadFillerLeg(commodityName, scu) {
 }
 
 // =========================================================================
+// UEX TWO-WAY LEG ADVISOR (TOP-3 BUYERS + RETURN / MULTI-LEG BUYS)
+// =========================================================================
+function buildUexRouteIndexes(priceRows, cachedPricesMap) {
+  const buyersMap = new Map();   // commodityKey -> Map(terminalKey -> offer)
+  const sellersMap = new Map();  // terminalKey  -> Map(commodityKey -> offer)
+
+  (priceRows || []).forEach(row => {
+    const cName = String(row.commodity_name || row.name || '').trim();
+    const tName = String(row.terminal_name || '').trim();
+    const sysName = String(row.star_system_name || 'STANTON').toUpperCase();
+    if (!cName || !tName) return;
+
+    const cKey = cName.toLowerCase();
+    const tKey = tName.toLowerCase();
+    const pBuy = parseFloat(row.price_buy || 0) || 0;
+    const pSell = parseFloat(row.price_sell || 0) || 0;
+
+    if (pSell > 0) {
+      if (!buyersMap.has(cKey)) buyersMap.set(cKey, new Map());
+      const tMap = buyersMap.get(cKey);
+      const prev = tMap.get(tKey);
+      if (!prev || pSell > prev.priceSell) {
+        tMap.set(tKey, {
+          terminalName: tName,
+          system: sysName,
+          priceSell: pSell,
+          priceBuy: pBuy
+        });
+      }
+    }
+
+    if (pBuy > 0) {
+      if (!sellersMap.has(tKey)) sellersMap.set(tKey, new Map());
+      const cMap = sellersMap.get(tKey);
+      const prev = cMap.get(cKey);
+      const fallbackSell = (cachedPricesMap && cachedPricesMap[cKey]) ? (cachedPricesMap[cKey].sell || 0) : 0;
+      const bestSell = Math.max(pSell, prev ? prev.priceSell : 0, fallbackSell);
+      if (!prev || pBuy < prev.priceBuy) {
+        cMap.set(cKey, {
+          commodity: cName,
+          system: sysName,
+          priceBuy: pBuy,
+          priceSell: bestSell
+        });
+      }
+    }
+  });
+
+  const buyersByCommodity = {};
+  buyersMap.forEach((tMap, cKey) => {
+    buyersByCommodity[cKey] = Array.from(tMap.values())
+      .sort((a, b) => b.priceSell - a.priceSell)
+      .slice(0, 25);
+  });
+
+  const sellersByTerminal = {};
+  sellersMap.forEach((cMap, tKey) => {
+    sellersByTerminal[tKey] = Array.from(cMap.values())
+      .sort((a, b) => b.priceSell - a.priceSell)
+      .slice(0, 40);
+  });
+
+  return { buyersByCommodity, sellersByTerminal };
+}
+
+function getTopBuyersForCommodity(commodityName, pickupName = '', limit = 3) {
+  const key = String(commodityName || '').trim().toLowerCase();
+  const byComm = state.uexCache && state.uexCache.buyersByCommodity;
+  const rows = (byComm && Array.isArray(byComm[key])) ? byComm[key] : [];
+  const pickupKey = String(pickupName || '').trim().toLowerCase();
+  const sysScope = state.systemFilter || 'ALL';
+
+  return rows
+    .filter(r => r && r.priceSell > 0 && r.terminalName)
+    .filter(r => r.terminalName.toLowerCase() !== pickupKey)
+    .filter(r => sysScope === 'ALL' || (r.system || 'STANTON').toUpperCase() === sysScope)
+    .sort((a, b) => b.priceSell - a.priceSell)
+    .slice(0, limit);
+}
+
+function getTopReturnBuysForTerminal(terminalName, limit = 3) {
+  const key = String(terminalName || '').trim().toLowerCase();
+  const byTerm = state.uexCache && state.uexCache.sellersByTerminal;
+  const rows = (byTerm && Array.isArray(byTerm[key])) ? byTerm[key] : [];
+  const sysScope = state.systemFilter || 'ALL';
+  const { freeScu, safeMaxCapital } = getAvailableHoldAndBudget();
+  const catalog = getMergedCommodityCatalog();
+  const catalogMap = new Map(catalog.map(c => [c.name.toLowerCase(), c]));
+
+  return rows
+    .filter(r => r && r.priceBuy > 0 && r.commodity)
+    .filter(r => sysScope === 'ALL' || (r.system || 'STANTON').toUpperCase() === sysScope)
+    .map(r => {
+      const meta = catalogMap.get(r.commodity.toLowerCase());
+      const sellRef = r.priceSell > 0 ? r.priceSell : (meta ? meta.sell : 0);
+      const recScu = freeScu > 0
+        ? Math.max(1, Math.min(freeScu, safeMaxCapital > 0 ? Math.floor(safeMaxCapital / r.priceBuy) : freeScu))
+        : 0;
+      const unitMargin = sellRef > r.priceBuy ? (sellRef - r.priceBuy) : 0;
+      return {
+        ...r,
+        illegal: !!(meta && meta.illegal),
+        sellRef,
+        recScu,
+        estNet: Math.round(recScu * unitMargin)
+      };
+    })
+    .sort((a, b) => b.estNet - a.estNet || b.sellRef - a.sellRef)
+    .slice(0, limit);
+}
+
+function applySuggestedBuyer(terminalName, sellPrice) {
+  const dropEl = document.getElementById('leg-dropoff');
+  const sellEl = document.getElementById('leg-sell-price');
+  if (dropEl) dropEl.value = terminalName;
+  if (sellEl && Number(sellPrice) > 0) sellEl.value = Number(sellPrice);
+  setPriceSourceBadge('[UEX BUYER]', 'UEX_LIVE');
+  updateLegPreview();
+  renderThreatAndAlternates();
+  renderUexLegAdvisor();
+  showToast(`Set buyer: ${terminalName} (${formatNum(sellPrice)} ¤/SCU).`, 'emerald');
+}
+
+function applyReturnBuySuggestion(commodityName, pickupName, buyPrice, sellPrice) {
+  const commEl = document.getElementById('leg-commodity');
+  const pickEl = document.getElementById('leg-pickup');
+  const buyEl = document.getElementById('leg-buy-price');
+  const sellEl = document.getElementById('leg-sell-price');
+  const dropOrderEl = document.getElementById('leg-drop-order');
+
+  if (commEl) commEl.value = commodityName;
+  if (pickEl) pickEl.value = pickupName;
+  if (buyEl) buyEl.value = Number(buyPrice) || 0;
+  if (sellEl && Number(sellPrice) > 0) sellEl.value = Number(sellPrice);
+  if (dropOrderEl) {
+    const nextOrder = Math.min(4, (parseInt(dropOrderEl.value, 10) || 1) + 1);
+    dropOrderEl.value = String(nextOrder);
+  }
+  setLegMode('TRADE');
+  setPriceSourceBadge('[UEX RETURN BUY]', 'UEX_LIVE');
+  updateLegPreview();
+  renderThreatAndAlternates();
+  renderUexLegAdvisor();
+  showToast(`Staged return leg: ${commodityName} from ${pickupName}.`, 'emerald');
+}
+
+function renderUexLegAdvisor() {
+  const buyersBox = document.getElementById('top-buyers-box');
+  const buyersList = document.getElementById('top-buyers-list');
+  const returnBox = document.getElementById('top-return-buys-box');
+  const returnList = document.getElementById('top-return-buys-list');
+  if (!buyersBox || !buyersList || !returnBox || !returnList) return;
+
+  const commodity = (document.getElementById('leg-commodity')?.value || '').trim();
+  const pickup = (document.getElementById('leg-pickup')?.value || '').trim();
+  const dropoff = (document.getElementById('leg-dropoff')?.value || '').trim();
+  const scu = Math.max(1, parseFloat(document.getElementById('leg-scu')?.value) || 64);
+  const mode = state.legMode || 'TRADE';
+  const buyPrice = parseFloat(document.getElementById('leg-buy-price')?.value) || 0;
+  const fee = parseFloat(document.getElementById('leg-fee')?.value) || 0;
+
+  const hasBuyerIndex = !!(state.uexCache && state.uexCache.buyersByCommodity);
+  const topBuyers = commodity ? getTopBuyersForCommodity(commodity, pickup, 3) : [];
+
+  if (!commodity || !hasBuyerIndex || topBuyers.length === 0) {
+    buyersBox.classList.add('hidden');
+  } else {
+    buyersBox.classList.remove('hidden');
+    buyersList.innerHTML = topBuyers.map((b, idx) => {
+      const gross = scu * b.priceSell;
+      const cost = mode === 'TRADE' ? (scu * buyPrice) : (mode === 'INDUSTRIAL' ? fee : 0);
+      const net = Math.round(gross - cost);
+      const safeName = escapeHtml(b.terminalName).replace(/'/g, "\\'");
+      return `
+        <div class="mfd-subcard rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-hud">
+          <div class="min-w-0">
+            <span class="text-emerald-300 font-bold">#${idx + 1}</span>
+            <span class="text-white font-semibold ml-1 truncate">${escapeHtml(b.terminalName)}</span>
+            <span class="text-slate-400 text-[10px] ml-1">[${escapeHtml(b.system)}]</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="text-right">
+              <div class="text-emerald-300 font-bold">${formatNum(b.priceSell)} ¤</div>
+              <div class="text-[9px] ${net >= 0 ? 'text-slate-300' : 'text-rose-300'}">${net >= 0 ? '+' : ''}${formatNum(net)} net</div>
+            </div>
+            <button type="button" onclick="applySuggestedBuyer('${safeName}', ${b.priceSell})"
+              class="px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold text-[10px]">
+              Use Drop
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const hasSellerIndex = !!(state.uexCache && state.uexCache.sellersByTerminal);
+  const returnBuys = dropoff ? getTopReturnBuysForTerminal(dropoff, 3) : [];
+
+  if (!dropoff || !hasSellerIndex || returnBuys.length === 0) {
+    returnBox.classList.add('hidden');
+  } else {
+    returnBox.classList.remove('hidden');
+    returnList.innerHTML = returnBuys.map((r, idx) => {
+      const safeComm = escapeHtml(r.commodity).replace(/'/g, "\\'");
+      const safePick = escapeHtml(dropoff).replace(/'/g, "\\'");
+      return `
+        <div class="mfd-subcard rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-hud">
+          <div class="min-w-0">
+            <span class="accent-text font-bold">#${idx + 1}</span>
+            <span class="text-white font-semibold ml-1 truncate">${escapeHtml(r.commodity)}</span>
+            <span class="text-slate-400 text-[10px] ml-1">${r.recScu} SCU @ ${formatNum(r.priceBuy)}</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="text-right">
+              <div class="text-emerald-300 font-bold">+${formatNum(r.estNet)} ¤</div>
+              <div class="text-[9px] text-slate-400">Sell ~${formatNum(r.sellRef)}</div>
+            </div>
+            <button type="button" onclick="applyReturnBuySuggestion('${safeComm}', '${safePick}', ${r.priceBuy}, ${r.sellRef})"
+              class="px-2 py-1 rounded accent-bg-soft border font-bold text-[10px] hover:opacity-90">
+              Next Leg
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
+// =========================================================================
 // INITIALIZATION & PERSISTENCE
 // =========================================================================
 function initApp() {
@@ -3003,9 +3232,13 @@ async function syncUEXPrices(showUserToast = true) {
       vehicles: Array.from(discoveredVehMap.values())
     };
 
+    const { buyersByCommodity, sellersByTerminal } = buildUexRouteIndexes(priceRows, cachedPricesMap);
+
     state.uexCache = {
       timestamp: Date.now(),
-      prices: cachedPricesMap
+      prices: cachedPricesMap,
+      buyersByCommodity,
+      sellersByTerminal
     };
     state.uexRuntime.status = 'LIVE';
     state.uexRuntime.failsafeReason = '';
@@ -3024,6 +3257,7 @@ async function syncUEXPrices(showUserToast = true) {
     populateDatalists();
     updateUexStatusUI();
     updateUexDiscoveryUI();
+    renderUexLegAdvisor();
     renderPriceBook();
     if (state.deadheadExpanded) renderDeadheadSuggestions();
     updateSalvageDraftPreview();
@@ -3047,6 +3281,7 @@ async function syncUEXPrices(showUserToast = true) {
     saveState(false);
     updateUexStatusUI();
     updateUexDiscoveryUI();
+    renderUexLegAdvisor();
     renderPriceBook();
     if (state.deadheadExpanded) renderDeadheadSuggestions();
     updateSalvageDraftPreview();
@@ -3074,6 +3309,7 @@ function clearUexCache() {
   updateUexStatusUI();
   updateUexDiscoveryUI();
   populateDatalists();
+  renderUexLegAdvisor();
   renderPriceBook();
   if (state.deadheadExpanded) renderDeadheadSuggestions();
   updateSalvageDraftPreview();
@@ -3350,6 +3586,7 @@ function setSystemFilter(sys) {
   });
   refreshLocationDatalist();
   renderThreatAndAlternates();
+  renderUexLegAdvisor();
 }
 
 function setLegMode(mode) {
@@ -3500,6 +3737,7 @@ function updateLegPreview() {
   } else {
     warnWrap.classList.add('hidden');
   }
+  renderUexLegAdvisor();
 }
 
 function handleAddLeg(e) {
