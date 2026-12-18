@@ -3543,14 +3543,19 @@ function populateDatalists() {
     if (commList && Array.isArray(catalog)) {
       commList.innerHTML = catalog
         .filter(p => p && p.name)
-        .map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.category || '')} (${escapeHtml(p.system || 'STANTON')})${p.illegal ? ' [CONTRABAND]' : ''}</option>`)
+        .map(p => {
+          const meta = `${p.category || 'Cargo'} • ${p.system || 'STANTON'}${p.illegal ? ' • NQA' : ''}`;
+          return `<option value="${escapeHtml(p.name)}" label="${escapeHtml(`${p.name} (${meta})`)}">${escapeHtml(p.name)} — ${escapeHtml(meta)}</option>`;
+        })
         .join('');
     }
   } catch (err) {
     console.warn('Commodity datalist fallback:', err);
     const commList = document.getElementById('commodity-datalist');
     if (commList && typeof DEFAULT_COMMODITIES !== 'undefined') {
-      commList.innerHTML = DEFAULT_COMMODITIES.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('');
+      commList.innerHTML = DEFAULT_COMMODITIES
+        .map(p => `<option value="${escapeHtml(p.name)}" label="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`)
+        .join('');
     }
   }
 
@@ -3568,9 +3573,10 @@ function refreshLocationDatalist() {
   );
   const countEl = document.getElementById('loc-db-count');
   if (countEl) countEl.textContent = filtered.length;
-  locList.innerHTML = filtered.map(l =>
-    `<option value="${escapeHtml(l.name)}">[${escapeHtml(l.system || 'STANTON')}]</option>`
-  ).join('');
+  locList.innerHTML = filtered.map(l => {
+    const sys = l.system || 'STANTON';
+    return `<option value="${escapeHtml(l.name)}" label="${escapeHtml(`${l.name} [${sys}]`)}">${escapeHtml(l.name)} [${escapeHtml(sys)}]</option>`;
+  }).join('');
 }
 
 function setSystemFilter(sys) {
