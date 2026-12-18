@@ -502,17 +502,35 @@
                 <label for="leg-pickup" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Pickup Location</label>
                 <input type="text" id="leg-pickup" list="location-datalist" required
                   placeholder="Search origin outpost/port..."
-                  oninput="renderThreatAndAlternates()"
+                  oninput="renderThreatAndAlternates(); renderUexLegAdvisor();"
                   class="w-full mfd-input rounded-xl px-3 py-2 text-xs" />
               </div>
               <div>
                 <label for="leg-dropoff" class="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">Drop Location</label>
                 <input type="text" id="leg-dropoff" list="location-datalist" required
                   placeholder="Search destination TDD/port..."
-                  oninput="renderThreatAndAlternates()"
+                  oninput="renderThreatAndAlternates(); renderUexLegAdvisor();"
                   class="w-full mfd-input rounded-xl px-3 py-2 text-xs" />
               </div>
               <datalist id="location-datalist"></datalist>
+            </div>
+
+            <!-- UEX Top-3 Buyers (Outbound) -->
+            <div id="top-buyers-box" class="hidden mfd-subcard rounded-xl p-2.5 space-y-1.5 border border-emerald-500/35">
+              <div class="flex items-center justify-between text-[10px] font-mono-hud">
+                <span class="text-emerald-300 font-bold uppercase">Top 3 UEX Buyers</span>
+                <span class="text-slate-400">1-Click Drop</span>
+              </div>
+              <div id="top-buyers-list" class="space-y-1"></div>
+            </div>
+
+            <!-- UEX Return / Next-Leg Buys (Multi-Leg) -->
+            <div id="top-return-buys-box" class="hidden mfd-subcard rounded-xl p-2.5 space-y-1.5 border border-[var(--border-hud)]">
+              <div class="flex items-center justify-between text-[10px] font-mono-hud">
+                <span class="accent-text font-bold uppercase">Top 3 Return Buys at Drop</span>
+                <span class="text-slate-400">Free SCU &amp; 50% Cap</span>
+              </div>
+              <div id="top-return-buys-list" class="space-y-1"></div>
             </div>
 
             <!-- Price Source Telemetry Pill -->
