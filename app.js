@@ -36,7 +36,8 @@ let state = {
   uexCache: null,
   uexNewDiscoveries: {
     locations: [],
-    commodities: []
+    commodities: [],
+    vehicles: []
   },
   locations: [],
   recentRooms: [],
@@ -839,6 +840,7 @@ function initApp() {
   updateRefinerySoundUI();
   updateSalvageDraftPreview();
   updateUexStatusUI();
+  updateUexDiscoveryUI();
   updateCrewStatusUI();
   updateLegPreview();
   renderAll();
@@ -2587,32 +2589,102 @@ function saveUexProxyToggle(checked) {
 function updateUexDiscoveryUI() {
   const box = document.getElementById('uex-new-discoveries-box');
   const countEl = document.getElementById('uex-new-discoveries-count');
-  if (!box || !countEl) return;
+  const fleetBox = document.getElementById('fleet-uex-discoveries-box');
+  const fleetCountEl = document.getElementById('fleet-uex-discoveries-count');
 
   const locCount = (state.uexNewDiscoveries && state.uexNewDiscoveries.locations)
     ? state.uexNewDiscoveries.locations.length : 0;
   const commCount = (state.uexNewDiscoveries && state.uexNewDiscoveries.commodities)
     ? state.uexNewDiscoveries.commodities.length : 0;
-  const total = locCount + commCount;
+  const vehCount = (state.uexNewDiscoveries && state.uexNewDiscoveries.vehicles)
+    ? state.uexNewDiscoveries.vehicles.length : 0;
+  const total = locCount + commCount + vehCount;
 
-  if (total <= 0) {
-    box.classList.add('hidden');
+  if (box && countEl) {
+    if (total <= 0) {
+      box.classList.add('hidden');
+    } else {
+      const parts = [];
+      if (locCount > 0) parts.push(`${locCount} location${locCount === 1 ? '' : 's'}`);
+      if (commCount > 0) parts.push(`${commCount} commodit${commCount === 1 ? 'y' : 'ies'}`);
+      if (vehCount > 0) parts.push(`${vehCount} vehicle${vehCount === 1 ? '' : 's'}`);
+      countEl.textContent = parts.join(', ');
+      box.classList.remove('hidden');
+    }
+  }
+
+  if (fleetBox && fleetCountEl) {
+    if (vehCount <= 0) {
+      fleetBox.classList.add('hidden');
+    } else {
+      fleetCountEl.textContent = `${vehCount} new cargo hull${vehCount === 1 ? '' : 's'} found`;
+      fleetBox.classList.remove('hidden');
+    }
+  }
+}
+
+function autoAddDiscoveredUexVehicles() {
+  const rawVehicles = (state.uexNewDiscoveries && state.uexNewDiscoveries.vehicles) || [];
+  if (rawVehicles.length === 0) {
+    showToast('No new UEX cargo vehicles pending import.', 'accent');
     return;
   }
 
-  const parts = [];
-  if (locCount > 0) parts.push(`${locCount} location${locCount === 1 ? '' : 's'}`);
-  if (commCount > 0) parts.push(`${commCount} commodit${commCount === 1 ? 'y' : 'ies'}`);
-  countEl.textContent = parts.join(', ');
-  box.classList.remove('hidden');
+  const existingIds = new Set(state.ships.map(s => s.id.toLowerCase()));
+  const existingNames = new Set(state.ships.map(s => s.name.toLowerCase()));
+  let addedCount = 0;
+
+  rawVehicles.forEach(v => {
+    const cleanName = (v.name || '').trim();
+    const scu = Math.max(0, Math.round(Number(v.scu) || 0));
+    if (!cleanName || scu <= 0) return;
+
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const id = `uex-${slug}`;
+    if (existingIds.has(id) || existingNames.has(cleanName.toLowerCase())) return;
+
+    const mfg = (v.manufacturer || 'RSI').toUpperCase();
+    state.ships.push({
+      id,
+      name: cleanName,
+      manufacturer: mfg,
+      builtin: false,
+      source: 'UEX_AUTO',
+      needsGridAudit: true,
+      zones: [
+        {
+          id: `${id}-main`,
+          name: 'Main Cargo Grid (Auto-Synced)',
+          capacity: scu,
+          priority: 1,
+          maxCrateSize: 32
+        }
+      ]
+    });
+
+    existingIds.add(id);
+    existingNames.add(cleanName.toLowerCase());
+    addedCount++;
+  });
+
+  state.uexNewDiscoveries.vehicles = [];
+  saveState(true);
+  populateShipDropdown();
+  renderFleetRoster();
+  updateUexDiscoveryUI();
+  updateHeaderKPIs();
+  renderHoldSchematic();
+  showToast(`Auto-added ${addedCount} UEX hull${addedCount === 1 ? '' : 's'} to your Fleet Roster!`, 'emerald');
 }
 
 function copyNewUexEntriesForDataJs() {
   const rawLocs = (state.uexNewDiscoveries && state.uexNewDiscoveries.locations) || [];
   const rawComms = (state.uexNewDiscoveries && state.uexNewDiscoveries.commodities) || [];
+  const rawVehs = (state.uexNewDiscoveries && state.uexNewDiscoveries.vehicles) || [];
 
   const knownLocs = new Set(DEFAULT_LOCATIONS.map(l => l.name.toLowerCase()));
   const knownComms = new Set(DEFAULT_COMMODITIES.map(c => c.name.toLowerCase()));
+  const knownShips = new Set(BUILTIN_SHIPS.map(s => s.name.toLowerCase()));
 
   const uniqueLocs = [];
   const seenExportLocs = new Set();
@@ -2639,8 +2711,22 @@ function copyNewUexEntriesForDataJs() {
     });
   });
 
-  if (uniqueLocs.length === 0 && uniqueComms.length === 0) {
-    state.uexNewDiscoveries = { locations: [], commodities: [] };
+  const uniqueVehs = [];
+  const seenExportVehs = new Set();
+  rawVehs.forEach(v => {
+    const key = (v.name || '').trim().toLowerCase();
+    const scu = Math.max(0, Math.round(Number(v.scu) || 0));
+    if (!key || scu <= 0 || knownShips.has(key) || seenExportVehs.has(key)) return;
+    seenExportVehs.add(key);
+    uniqueVehs.push({
+      name: v.name.trim(),
+      manufacturer: (v.manufacturer || 'RSI').toUpperCase(),
+      scu
+    });
+  });
+
+  if (uniqueLocs.length === 0 && uniqueComms.length === 0 && uniqueVehs.length === 0) {
+    state.uexNewDiscoveries = { locations: [], commodities: [], vehicles: [] };
     updateUexDiscoveryUI();
     showToast('No new unique entries to export.', 'accent');
     return;
@@ -2659,11 +2745,18 @@ function copyNewUexEntriesForDataJs() {
     );
     sections.push(`// Add to DEFAULT_COMMODITIES in data.js:\n${commLines.join('\n')}`);
   }
+  if (uniqueVehs.length > 0) {
+    const vehLines = uniqueVehs.map(v => {
+      const slug = v.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      return `  {\n    id: 'uex-${slug}',\n    name: '${v.name.replace(/'/g, "\\'")}',\n    manufacturer: '${v.manufacturer}',\n    builtin: true,\n    zones: [\n      { id: 'uex-${slug}-main', name: 'Main Cargo Grid (Auto-Synced)', capacity: ${v.scu}, priority: 1, maxCrateSize: 32 }\n    ]\n  },`;
+    });
+    sections.push(`// Add to BUILTIN_SHIPS in data.js:\n${vehLines.join('\n')}`);
+  }
 
   copyTextToClipboard(sections.join('\n\n'));
-  state.uexNewDiscoveries = { locations: [], commodities: [] };
+  state.uexNewDiscoveries = { locations: [], commodities: [], vehicles: [] };
   updateUexDiscoveryUI();
-  showToast('Copied deduplicated data.js entries to clipboard!', 'emerald');
+  showToast('Copied deduplicated data.js entries (incl. vehicles) to clipboard!', 'emerald');
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
@@ -2702,15 +2795,17 @@ async function syncUEXPrices(showUserToast = true) {
 
   const pricesEndpoint = 'https://api.uexcorp.space/2.0/commodities_prices_all';
   const terminalsEndpoint = 'https://api.uexcorp.space/2.0/terminals';
+  const vehiclesEndpoint = 'https://api.uexcorp.space/2.0/vehicles';
 
   const buildUrl = (target) => useProxy
     ? `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`
     : target;
 
   try {
-    const [pricesRes, terminalsRes] = await Promise.all([
+    const [pricesRes, terminalsRes, vehiclesRes] = await Promise.all([
       fetchWithTimeout(buildUrl(pricesEndpoint), { headers }, 6000),
-      fetchWithTimeout(buildUrl(terminalsEndpoint), { headers }, 6000).catch(() => null)
+      fetchWithTimeout(buildUrl(terminalsEndpoint), { headers }, 6000).catch(() => null),
+      fetchWithTimeout(buildUrl(vehiclesEndpoint), { headers }, 6000).catch(() => null)
     ]);
 
     if (!pricesRes || !pricesRes.ok) {
@@ -2807,9 +2902,34 @@ async function syncUEXPrices(showUserToast = true) {
       }
     });
 
+    const discoveredVehMap = new Map();
+    if (vehiclesRes && vehiclesRes.ok) {
+      const vehJson = await vehiclesRes.json();
+      const vehRows = Array.isArray(vehJson)
+        ? vehJson
+        : (Array.isArray(vehJson.data) ? vehJson.data : []);
+      const knownShipNames = new Set(state.ships.map(s => s.name.toLowerCase()));
+
+      vehRows.forEach(v => {
+        const vName = (v.name || v.name_full || '').trim();
+        const scu = Math.round(Number(v.scu || v.cargo || 0));
+        if (!vName || scu <= 0) return;
+
+        const key = vName.toLowerCase();
+        if (!knownShipNames.has(key) && !discoveredVehMap.has(key)) {
+          discoveredVehMap.set(key, {
+            name: vName,
+            manufacturer: (v.company_name || v.manufacturer || 'RSI').toUpperCase(),
+            scu
+          });
+        }
+      });
+    }
+
     state.uexNewDiscoveries = {
       locations: Array.from(discoveredLocMap.values()),
-      commodities: Array.from(discoveredCommMap.values())
+      commodities: Array.from(discoveredCommMap.values()),
+      vehicles: Array.from(discoveredVehMap.values())
     };
 
     state.uexCache = {
@@ -2819,7 +2939,10 @@ async function syncUEXPrices(showUserToast = true) {
     state.uexRuntime.status = 'LIVE';
     state.uexRuntime.failsafeReason = '';
 
-    const hasDiscoveries = state.uexNewDiscoveries.locations.length + state.uexNewDiscoveries.commodities.length > 0;
+    const hasDiscoveries =
+      state.uexNewDiscoveries.locations.length +
+      state.uexNewDiscoveries.commodities.length +
+      state.uexNewDiscoveries.vehicles.length > 0;
     if (token.length > 0 && !hasDiscoveries) {
       state.uexRuntime.drawerExpanded = false;
     } else if (hasDiscoveries) {
@@ -2839,7 +2962,8 @@ async function syncUEXPrices(showUserToast = true) {
     onCommodityInput(document.getElementById('leg-commodity').value);
 
     if (showUserToast) {
-      showToast(`UEX Live Synced: ${Object.keys(cachedPricesMap).length} commodities, +${addedLocs} terminals.`, 'emerald');
+      const vehMsg = discoveredVehMap.size ? `, +${discoveredVehMap.size} hulls` : '';
+      showToast(`UEX Live Synced: ${Object.keys(cachedPricesMap).length} commodities, +${addedLocs} terminals${vehMsg}.`, 'emerald');
     }
   } catch (err) {
     const reasonText = err.name === 'AbortError'
@@ -2871,7 +2995,7 @@ async function syncUEXPrices(showUserToast = true) {
 
 function clearUexCache() {
   state.uexCache = null;
-  state.uexNewDiscoveries = { locations: [], commodities: [] };
+  state.uexNewDiscoveries = { locations: [], commodities: [], vehicles: [] };
   if (state.uexRuntime.status === 'LIVE') {
     state.uexRuntime.status = state.settings.uexEnabled ? 'FAILSAFE' : 'OFFLINE';
   }
@@ -3010,7 +3134,10 @@ function switchTab(tabKey) {
     renderCrewWaypoints();
     renderRefineryOrders();
   }
-  if (tabKey === 'fleet') renderFleetRoster();
+  if (tabKey === 'fleet') {
+    renderFleetRoster();
+    updateUexDiscoveryUI();
+  }
 }
 
 // =========================================================================
@@ -3628,14 +3755,19 @@ function renderHoldSchematic() {
 
   const { zones, overflowScu } = computeLIFOAllocation(ship, loadedLegs);
   const hasFootprintMismatch = zones.some(z => z.footprintWarning);
+  const isSingleZoneAuto = ship.needsGridAudit && zones.length === 1;
 
   const advisoryEl = document.getElementById('lifo-advisory-text');
   if (loadedLegs.length === 0) {
-    advisoryEl.textContent = `Hold empty (${maxScu} SCU available). Priority 1 bays (${zones.filter(z => z.priority === 1).map(z => `${z.name} [Max ${z.maxCrateSize || 32} SCU]`).join(', ')}) are staged for Drop #1 cargo.`;
+    advisoryEl.textContent = isSingleZoneAuto
+      ? `Hold empty (${maxScu} SCU auto-synced). Unverified single-zone layout—edit bays in Tab 5 once in-game grid limits are confirmed.`
+      : `Hold empty (${maxScu} SCU available). Priority 1 bays (${zones.filter(z => z.priority === 1).map(z => `${z.name} [Max ${z.maxCrateSize || 32} SCU]`).join(', ')}) are staged for Drop #1 cargo.`;
   } else if (overflowScu > 0) {
     advisoryEl.innerHTML = `<span class="text-rose-400 font-bold">HOLD OVERCAPACITY BY ${overflowScu} SCU!</span> Reduce cargo volume or switch to a larger hull.`;
   } else if (hasFootprintMismatch) {
     advisoryEl.innerHTML = `<span class="text-amber-300 font-bold">BOX FOOTPRINT WARNING:</span> One or more bays contain crates larger than their physical max box limit. Use "Cap to Zone Max" on the queued leg so boxes don't jam.`;
+  } else if (isSingleZoneAuto) {
+    advisoryEl.textContent = `Auto-synced hull (${totalHoldLifts} total elevator boxes) tracked by drop order in one bay. Split into Priority zones in Tab 5 for full LIFO staging.`;
   } else {
     const drop1Zones = zones.filter(z => z.items.some(i => i.dropOrder === 1)).map(z => z.name);
     const laterZones = zones.filter(z => z.items.some(i => i.dropOrder > 1)).map(z => z.name);
@@ -3667,6 +3799,7 @@ function renderHoldSchematic() {
                 <span class="text-[10px] font-mono-hud uppercase px-1.5 py-0.5 rounded bg-black/50 accent-text border border-[var(--border-hud)]">
                   MAX ${zoneMaxBox} SCU BOX
                 </span>
+                ${ship.needsGridAudit ? `<span class="text-[9px] font-mono-hud uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">UNVERIFIED GRID</span>` : ''}
               </div>
               <h3 class="font-hud text-base font-bold text-white mt-1">${escapeHtml(z.name)}</h3>
             </div>
@@ -4204,10 +4337,13 @@ function renderFleetRoster() {
             ${isActive ? 'Active Hull' : 'Set Active Hull'}
           </button>
           ${!ship.builtin ? `
-            <button type="button" onclick="deleteCustomShip('${ship.id}')"
-              class="text-xs font-mono-hud text-slate-400 hover:text-rose-400">
-              Delete
-            </button>
+            <div class="flex items-center gap-2">
+              ${ship.needsGridAudit ? `<span class="text-[9px] font-mono-hud px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">UNVERIFIED GRID</span>` : ''}
+              <button type="button" onclick="deleteCustomShip('${ship.id}')"
+                class="text-xs font-mono-hud text-slate-400 hover:text-rose-400">
+                Delete
+              </button>
+            </div>
           ` : `<span class="text-[10px] font-mono-hud text-slate-500">4.10.3 HULL</span>`}
         </div>
       </div>
