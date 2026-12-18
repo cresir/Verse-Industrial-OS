@@ -78,6 +78,59 @@ function runBootSplashSequence() {
   const onKeySkip = () => dismissBootSplash(true);
   window.addEventListener('keydown', onKeySkip, { once: true });
 
+  let refinerySplashTimer = null;
+
+function showRefineryCompleteSplash(order) {
+  const splash = document.getElementById('refinery-complete-splash');
+  const card = document.getElementById('refinery-complete-splash-card');
+  if (!splash || !card || !order) return;
+
+  const { totalScu } = computeOrderValuation(order);
+  document.getElementById('ref-splash-station').textContent = order.stationName;
+  document.getElementById('ref-splash-meta').textContent =
+    `${totalScu} SCU // Target: ${order.sellDest || 'TDD'}`;
+
+  document.getElementById('ref-splash-minerals').innerHTML = (order.minerals || []).map(m =>
+    `<span class="px-2 py-0.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-[11px] font-mono-hud text-emerald-200">
+      ${escapeHtml(m.mineral)} ${m.scu} SCU
+    </span>`
+  ).join('');
+
+  const queueBtn = document.getElementById('ref-splash-queue-btn');
+  queueBtn.onclick = (evt) => {
+    evt.stopPropagation();
+    dismissRefinerySplash();
+    queueRefineryOrderToPlanner(order.id);
+  };
+
+  if (refinerySplashTimer) clearTimeout(refinerySplashTimer);
+  splash.classList.remove('hidden');
+  requestAnimationFrame(() => {
+    card.classList.remove('opacity-0', 'scale-95');
+    card.classList.add('opacity-100', 'scale-100');
+  });
+
+  refinerySplashTimer = setTimeout(() => dismissRefinerySplash(), 5000);
+}
+
+function dismissRefinerySplash() {
+  const splash = document.getElementById('refinery-complete-splash');
+  const card = document.getElementById('refinery-complete-splash-card');
+  if (refinerySplashTimer) {
+    clearTimeout(refinerySplashTimer);
+    refinerySplashTimer = null;
+  }
+  if (!splash || !card) return;
+
+  card.classList.remove('opacity-100', 'scale-100');
+  card.classList.add('opacity-0', 'scale-95');
+  setTimeout(() => {
+    if (card.classList.contains('opacity-0')) {
+      splash.classList.add('hidden');
+    }
+  }, 260);
+}
+
   steps.forEach(s => {
     const t = setTimeout(() => {
       if (bootDismissed) return;
@@ -1873,6 +1926,7 @@ function tickRefineryTimers() {
         order.chimePlayed = true;
         chimeTriggered = true;
         needsFullRerender = true;
+        completedOrdersThisTick.push(order);
         showToast(`REFINERY READY: ${order.stationName} batch complete!`, 'emerald');
       }
     } else {
@@ -1891,6 +1945,10 @@ function tickRefineryTimers() {
     saveState(false);
   }
 
+  if (completedOrdersThisTick.length > 0) {
+    showRefineryCompleteSplash(completedOrdersThisTick[completedOrdersThisTick.length - 1]);
+  }
+  
   if (needsFullRerender) {
     renderRefineryOrders();
   }
