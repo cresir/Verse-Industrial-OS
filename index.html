@@ -94,15 +94,15 @@
       <nav class="flex items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-[var(--border-hud)] overflow-x-auto max-w-full">
         <button type="button" onclick="switchTab('planner')" id="nav-planner"
           class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all accent-bg-soft border whitespace-nowrap">
-          1. Route &amp; Load Planner
+1. Route &amp; Load Planner
         </button>
         <button type="button" onclick="switchTab('ledger')" id="nav-ledger"
           class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white border border-transparent whitespace-nowrap">
-          2. Haul &amp; Industrial Ledger
+2. Haul &amp; Industrial Ledger
         </button>
         <button type="button" onclick="switchTab('market')" id="nav-market"
           class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white border border-transparent whitespace-nowrap">
-          3. Market, UEX &amp; Crew Sync
+3. Market, UEX &amp; Crew Sync
         </button>
         <button type="button" onclick="switchTab('refinery')" id="nav-refinery"
           class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white border border-transparent whitespace-nowrap flex items-center gap-1.5">
@@ -111,7 +111,7 @@
         </button>
         <button type="button" onclick="switchTab('fleet')" id="nav-fleet"
           class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white border border-transparent whitespace-nowrap">
-          5. Fleet &amp; Ship Builder
+5. Fleet &amp; Ship Builder
         </button>
       </nav>
 
@@ -1194,16 +1194,22 @@
               </button>
             </div>
 
-            <!-- Shown ONLY when a UEX sync discovers items not in data.js; hides after copying -->
+            <!-- Shown ONLY when a UEX sync discovers items not in data.js; hides after copying or importing -->
             <div id="uex-new-discoveries-box" class="hidden mfd-subcard rounded-xl p-3 border border-emerald-500/45 bg-emerald-950/20 space-y-2">
               <div class="flex items-center justify-between gap-2 text-[11px] font-mono-hud">
                 <span class="text-emerald-300 font-bold">New UEX Patch Entries Detected</span>
                 <span id="uex-new-discoveries-count" class="text-slate-300">0 items</span>
               </div>
-              <button type="button" onclick="copyNewUexEntriesForDataJs()"
-                class="w-full py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-hud font-bold text-xs uppercase tracking-wider transition-colors">
-                Copy New UEX Entries (data.js)
-              </button>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" onclick="autoAddDiscoveredUexVehicles()"
+                  class="w-full py-2 px-3 rounded-xl accent-bg-soft border font-hud font-bold text-xs uppercase tracking-wider transition-colors hover:opacity-90">
+                  Auto-Add New Vehicles
+                </button>
+                <button type="button" onclick="copyNewUexEntriesForDataJs()"
+                  class="w-full py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-hud font-bold text-xs uppercase tracking-wider transition-colors">
+                  Copy All (data.js)
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1950,6 +1956,23 @@
 
         <div id="fleet-roster-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <!-- Rendered by JS -->
+        </div>
+
+        <div id="fleet-uex-discoveries-box" class="hidden mt-4 mfd-subcard rounded-xl p-3 border border-emerald-500/45 bg-emerald-950/20 flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-mono-hud">
+            <span class="text-emerald-300 font-bold">UEX Vehicle Sync:</span>
+            <span id="fleet-uex-discoveries-count" class="text-slate-200 ml-1">0 new cargo hulls found</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="autoAddDiscoveredUexVehicles()"
+              class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-mono-hud font-bold text-[11px] uppercase">
+              Auto-Add to Roster
+            </button>
+            <button type="button" onclick="copyNewUexEntriesForDataJs()"
+              class="px-3 py-1.5 rounded-lg accent-bg-soft border font-mono-hud font-bold text-[11px] uppercase hover:opacity-90">
+              Copy data.js
+            </button>
+          </div>
         </div>
       </div>
     </section>
